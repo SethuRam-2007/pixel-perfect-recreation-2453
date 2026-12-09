@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## FlagLens structure
+
+- Keep shared feature-flag fixtures and demo outcomes in `src/lib/flaglens-data.ts`, with reusable interface elements under `src/components/flaglens`; this keeps examples consistent across views.
+- Give each major FlagLens analysis area its own TanStack file route so navigation is addressable, testable, and refresh-safe.

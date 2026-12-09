@@ -1,0 +1,3 @@
+- [ ] Build the FlagLens shared demo data, navigation shell, and dark engineering-tool theme.
+- [ ] Add dashboard, discovery, dependency graph, risk, testing, verification, and explainability views.
+- [ ] Test the stated demo outcomes and verify the primary screens in the preview.
