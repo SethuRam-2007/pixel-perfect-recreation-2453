@@ -1,14 +1,14 @@
 import type { ReactNode } from "react";
 import { useLocation } from "@tanstack/react-router";
 import {
-  Activity,
   BookOpenCheck,
-  Boxes,
+  Braces,
   CircleDot,
   GitBranch,
   GitFork,
   Hexagon,
-  ShieldAlert,
+  ListTree,
+  ScanSearch,
   Sparkles,
 } from "lucide-react";
 
@@ -16,25 +16,22 @@ import { cn } from "@/lib/utils";
 import { Link } from "@tanstack/react-router";
 
 const navigation = [
-  { group: "Workspace", label: "Overview", to: "/", icon: Activity },
-  { group: "Workspace", label: "Feature flags", to: "/flags", icon: Boxes },
-  { group: "Workspace", label: "Dependency map", to: "/graph", icon: GitBranch },
-  { group: "Analysis", label: "Risk findings", to: "/risks", icon: ShieldAlert },
-  { group: "Analysis", label: "Test scenarios", to: "/tests", icon: BookOpenCheck },
-  { group: "Analysis", label: "Verification log", to: "/results", icon: CircleDot },
-  { group: "Analysis", label: "Explainability", to: "/explain", icon: Sparkles },
+  { label: "Analysis summary", to: "/", icon: ScanSearch },
+  { label: "Feature discovery", to: "/flags", icon: Braces },
+  { label: "Dependency graph", to: "/graph", icon: GitBranch },
+  { label: "Risk analysis", to: "/risks", icon: ListTree },
+  { label: "Test generation", to: "/tests", icon: BookOpenCheck },
+  { label: "Verification", to: "/results", icon: CircleDot },
+  { label: "Explanation", to: "/explain", icon: Sparkles },
 ] as const;
 
 function NavItems({ mobile = false }: { mobile?: boolean }) {
   const pathname = useLocation({ select: (location) => location.pathname });
-  const groups = mobile ? ["All"] : ["Workspace", "Analysis"];
 
   return (
-    <>
-      {groups.map((group) => (
-        <div className={mobile ? "flex shrink-0 items-center gap-1" : "mb-6"} key={group}>
-          {!mobile ? <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{group}</p> : null}
-          {navigation.filter((item) => mobile || item.group === group).map((item) => {
+    <div className={mobile ? "flex shrink-0 items-center gap-1" : "mb-6"}>
+      {!mobile ? <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Analysis workflow</p> : null}
+      {navigation.map((item) => {
             const Icon = item.icon;
             const active = pathname === item.to;
             return (
@@ -52,10 +49,8 @@ function NavItems({ mobile = false }: { mobile?: boolean }) {
                 {item.label}
               </Link>
             );
-          })}
-        </div>
-      ))}
-    </>
+      })}
+    </div>
   );
 }
 
@@ -67,15 +62,15 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span className="flex size-9 items-center justify-center rounded-md bg-primary text-primary-foreground"><Hexagon className="size-5" aria-hidden="true" /></span>
           <span className="min-w-0">
             <span className="block text-sm font-semibold text-sidebar-foreground">FlagLens</span>
-            <span className="block text-[10px] text-muted-foreground">FLAG INTERACTION ANALYSIS</span>
+            <span className="block text-[10px] text-muted-foreground">CODE ANALYSIS PIPELINE</span>
           </span>
         </Link>
         <nav className="flex-1" aria-label="Main navigation">
           <NavItems />
         </nav>
         <div className="border-t border-border px-3 pt-4">
-          <div className="flex items-center gap-2 text-xs text-muted-foreground"><span className="size-2 rounded-full bg-success" />Analysis pipeline online</div>
-          <p className="mt-3 text-[10px] leading-5 text-muted-foreground">Discover risky feature interactions before release.</p>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground"><span className="size-2 rounded-full bg-success" />Sample analysis loaded</div>
+          <p className="mt-3 text-[10px] leading-5 text-muted-foreground">Source artifacts and dependency paths.</p>
         </div>
       </aside>
 
@@ -83,14 +78,14 @@ export function AppShell({ children }: { children: ReactNode }) {
         <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-background/95 px-4 backdrop-blur-md sm:px-6 lg:px-8">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <GitFork className="size-3.5 text-primary" aria-hidden="true" />
-            <span className="font-medium text-foreground">acme / checkout-platform</span>
+            <span className="font-medium text-foreground">FlagLens / sample application</span>
             <span className="text-border">/</span>
             <span>main</span>
           </div>
           <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
             <span className="size-1.5 rounded-full bg-success" />
-            <span className="hidden sm:inline">Last analysis</span>
-            <span>09:42 UTC</span>
+            <span className="hidden sm:inline">Analysis stages</span>
+            <span>3 complete</span>
           </div>
         </header>
 
