@@ -61,8 +61,8 @@ function InteractionTestsPage() {
       </div>
 
       {latestRun ? (
-        <Panel className="mt-4 border-primary/30 bg-primary/5 p-4" role="status" aria-live="polite">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <Panel className="mt-4 border-primary/30 bg-primary/5 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3" role="status" aria-live="polite">
             <div><p className="text-[10px] uppercase tracking-[0.1em] text-primary">Simulation complete</p><p className="mt-1 font-mono text-xs text-foreground">{latestRun.name} · <span className={latestRun.result.status === "FAILED" ? "text-danger" : "text-success"}>{latestRun.result.status}</span>{latestRun.result.errorMessage ? ` · ${latestRun.result.errorMessage}` : " · Order completed successfully"}</p></div>
             <Button asChild size="sm" variant="ghost"><Link to="/results">Open verification log <ArrowRight /></Link></Button>
           </div>

@@ -56,7 +56,7 @@ function DashboardPage() {
             {...metric}
             icon={metricIcons[metric.icon]}
             tone={index === 2 || index === 4 ? "danger" : index === 1 ? "warning" : index === 0 ? "primary" : "success"}
-            trend={index === 0 ? "up" : undefined}
+            {...(index === 0 ? { trend: "up" as const } : {})}
           />
         ))}
       </div>

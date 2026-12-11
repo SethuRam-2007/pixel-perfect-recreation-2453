@@ -64,7 +64,7 @@ function FlagDiscoveryPage() {
             </thead>
             <tbody className="divide-y divide-border">
               {filteredFlags.map((flag) => {
-                const hasRisk = interactions.some((item) => item.score >= 80 && item.flags.includes(flag.id));
+                const hasRisk = interactions.some((item) => item.score >= 80 && item.flags.some((interactionFlag) => interactionFlag === flag.id));
                 return (
                   <tr key={flag.id} className="align-top hover:bg-accent/30">
                     <td className="px-5 py-4"><code className="font-mono text-xs font-semibold text-foreground">{flag.id}</code><p className="mt-1 text-[10px] text-muted-foreground">{flag.environment}</p></td>
