@@ -7,6 +7,7 @@ import {
   GitBranch,
   GitFork,
   Hexagon,
+  Workflow,
   ListTree,
   ScanSearch,
   Sparkles,
@@ -23,6 +24,7 @@ const navigation = [
   { label: "Test generation", to: "/tests", icon: BookOpenCheck },
   { label: "Verification", to: "/results", icon: CircleDot },
   { label: "Explanation", to: "/explain", icon: Sparkles },
+  { label: "Analysis pipeline", to: "/pipeline", icon: Workflow },
 ] as const;
 
 function NavItems({ mobile = false }: { mobile?: boolean }) {
