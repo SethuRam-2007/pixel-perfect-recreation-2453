@@ -1,3 +1,4 @@
-- [x] Build the FlagLens shared demo data, navigation shell, and dark engineering-tool theme.
-- [ ] Add dashboard, discovery, dependency graph, risk, testing, verification, and explainability views.
-- [ ] Test the stated demo outcomes and verify the primary screens in the preview.
+- [x] Replace mock flag-management and risk-demo content with the confirmed discovery results and analysis workflow.
+- [x] Update the dashboard, source discovery, dependency graph, risk, test-generation, verification, and explanation views.
+- [ ] Add the Analysis Pipeline architecture page.
+- [ ] Run the updated source-analysis tests and verify the dashboard and dependency graph in the preview.

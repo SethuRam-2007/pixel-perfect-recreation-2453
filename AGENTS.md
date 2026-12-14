@@ -31,5 +31,5 @@ use the editor.
 
 ## FlagLens structure
 
-- Keep shared feature-flag fixtures and demo outcomes in `src/lib/flaglens-data.ts`, with reusable interface elements under `src/components/flaglens`; this keeps examples consistent across views.
+- Keep confirmed discovery findings and analysis totals in `src/lib/flaglens-data.ts`, with reusable interface elements under `src/components/flaglens`; this keeps technical evidence consistent across views.
 - Give each major FlagLens analysis area its own TanStack file route so navigation is addressable, testable, and refresh-safe.

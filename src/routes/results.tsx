@@ -4,7 +4,6 @@ import { CircleDashed, Terminal } from "lucide-react";
 import { AppShell } from "@/components/flaglens/app-shell";
 import { PageHeading, Panel, SectionHeading } from "@/components/flaglens/visuals";
 import { Button } from "@/components/ui/button";
-import { Link } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/results")({
   head: () => ({

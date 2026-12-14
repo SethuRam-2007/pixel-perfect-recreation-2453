@@ -164,3 +164,43 @@
     font-family: ui-sans-serif, system-ui, sans-serif;
   }
 }
+
+.graph-edge {
+  fill: none;
+  stroke: color-mix(in oklab, var(--muted-foreground) 55%, transparent);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+}
+
+.graph-edge-call {
+  stroke-dasharray: 4 5;
+}
+
+.graph-edge-shared {
+  stroke: var(--warning);
+  stroke-width: 2.5;
+}
+
+.graph-arrow {
+  fill: var(--primary);
+}
+
+.graph-arrow-shared {
+  fill: var(--warning);
+}
+
+.graph-legend-line {
+  stroke: var(--primary);
+  stroke-width: 2;
+}
+
+.graph-legend-call {
+  stroke: var(--muted-foreground);
+  stroke-width: 2;
+  stroke-dasharray: 4 4;
+}
+
+.graph-legend-shared {
+  stroke: var(--warning);
+  stroke-width: 2.5;
+}

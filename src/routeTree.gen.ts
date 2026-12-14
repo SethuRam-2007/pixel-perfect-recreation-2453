@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as ExplainRouteImport } from './routes/explain'
 import { Route as FlagsRouteImport } from './routes/flags'
 import { Route as GraphRouteImport } from './routes/graph'
+import { Route as PipelineRouteImport } from './routes/pipeline'
 import { Route as ResultsRouteImport } from './routes/results'
 import { Route as RisksRouteImport } from './routes/risks'
 import { Route as TestsRouteImport } from './routes/tests'
@@ -37,6 +38,11 @@ const GraphRoute = GraphRouteImport.update({
   path: '/graph',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PipelineRoute = PipelineRouteImport.update({
+  id: '/pipeline',
+  path: '/pipeline',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ResultsRoute = ResultsRouteImport.update({
   id: '/results',
   path: '/results',
@@ -58,6 +64,7 @@ export interface FileRoutesByFullPath {
   '/explain': typeof ExplainRoute
   '/flags': typeof FlagsRoute
   '/graph': typeof GraphRoute
+  '/pipeline': typeof PipelineRoute
   '/results': typeof ResultsRoute
   '/risks': typeof RisksRoute
   '/tests': typeof TestsRoute
@@ -67,6 +74,7 @@ export interface FileRoutesByTo {
   '/explain': typeof ExplainRoute
   '/flags': typeof FlagsRoute
   '/graph': typeof GraphRoute
+  '/pipeline': typeof PipelineRoute
   '/results': typeof ResultsRoute
   '/risks': typeof RisksRoute
   '/tests': typeof TestsRoute
@@ -77,6 +85,7 @@ export interface FileRoutesById {
   '/explain': typeof ExplainRoute
   '/flags': typeof FlagsRoute
   '/graph': typeof GraphRoute
+  '/pipeline': typeof PipelineRoute
   '/results': typeof ResultsRoute
   '/risks': typeof RisksRoute
   '/tests': typeof TestsRoute
@@ -84,15 +93,31 @@ export interface FileRoutesById {
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/explain' | '/flags' | '/graph' | '/results' | '/risks' | '/tests'
+    | '/'
+    | '/explain'
+    | '/flags'
+    | '/graph'
+    | '/pipeline'
+    | '/results'
+    | '/risks'
+    | '/tests'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/explain' | '/flags' | '/graph' | '/results' | '/risks' | '/tests'
+  to:
+    | '/'
+    | '/explain'
+    | '/flags'
+    | '/graph'
+    | '/pipeline'
+    | '/results'
+    | '/risks'
+    | '/tests'
   id:
     | '__root__'
     | '/'
     | '/explain'
     | '/flags'
     | '/graph'
+    | '/pipeline'
     | '/results'
     | '/risks'
     | '/tests'
@@ -103,6 +128,7 @@ export interface RootRouteChildren {
   ExplainRoute: typeof ExplainRoute
   FlagsRoute: typeof FlagsRoute
   GraphRoute: typeof GraphRoute
+  PipelineRoute: typeof PipelineRoute
   ResultsRoute: typeof ResultsRoute
   RisksRoute: typeof RisksRoute
   TestsRoute: typeof TestsRoute
@@ -138,6 +164,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof GraphRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/pipeline': {
+      id: '/pipeline'
+      path: '/pipeline'
+      fullPath: '/pipeline'
+      preLoaderRoute: typeof PipelineRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/results': {
       id: '/results'
       path: '/results'
@@ -167,6 +200,7 @@ const rootRouteChildren: RootRouteChildren = {
   ExplainRoute: ExplainRoute,
   FlagsRoute: FlagsRoute,
   GraphRoute: GraphRoute,
+  PipelineRoute: PipelineRoute,
   ResultsRoute: ResultsRoute,
   RisksRoute: RisksRoute,
   TestsRoute: TestsRoute,
