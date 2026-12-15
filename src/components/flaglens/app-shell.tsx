@@ -7,6 +7,7 @@ import {
   GitBranch,
   GitFork,
   Hexagon,
+  Network,
   Workflow,
   ListTree,
   ScanSearch,
@@ -19,8 +20,9 @@ import { Link } from "@tanstack/react-router";
 const navigation = [
   { label: "Analysis summary", to: "/", icon: ScanSearch },
   { label: "Feature discovery", to: "/flags", icon: Braces },
+  { label: "Feature explorer", to: "/explorer", icon: Network },
   { label: "Dependency graph", to: "/graph", icon: GitBranch },
-  { label: "Risk analysis", to: "/risks", icon: ListTree },
+  { label: "Risk Intelligence", to: "/risks", icon: ListTree },
   { label: "Test generation", to: "/tests", icon: BookOpenCheck },
   { label: "Verification", to: "/results", icon: CircleDot },
   { label: "Explanation", to: "/explain", icon: Sparkles },

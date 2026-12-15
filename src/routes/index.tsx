@@ -1,10 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, Check, Circle, FileCode2, GitBranch, ListTree } from "lucide-react";
+import { ArrowRight, FileCode2, GitBranch, ListTree } from "lucide-react";
 
 import { AppShell } from "@/components/flaglens/app-shell";
 import { MetricTile, PageHeading, Panel, SectionHeading } from "@/components/flaglens/visuals";
 import { Button } from "@/components/ui/button";
-import { analysisTotals, flags, sharedVariables, workflowStages } from "@/lib/flaglens-data";
+import { WorkflowVisualization } from "@/components/flaglens/workflow-visualization";
+import { analysisTotals, flags, sharedVariables } from "@/lib/flaglens-data";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -31,30 +32,13 @@ const metrics = [
 function AnalysisSummaryPage() {
   return (
     <AppShell>
-      <PageHeading eyebrow="Source code / analysis pipeline" title="Analysis summary" description="Discovery and dependency analysis are complete. Risk detection has not been run." />
+      <PageHeading eyebrow="Source code / analysis pipeline" title="Analysis summary" description="Discovery and dependency analysis are complete. Risk detection remains a pending backend stage." actions={<Button asChild size="sm" variant="outline"><Link to="/explorer">Feature Relationship Explorer <ArrowRight /></Link></Button>} />
 
       <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         {metrics.map((metric) => <MetricTile key={metric.label} {...metric} />)}
       </div>
 
-      <Panel className="mb-4 p-5 sm:p-6">
-        <SectionHeading title="Workflow progress" detail="Sample application analysis · current run" />
-        <ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {workflowStages.map((stage, index) => {
-            const completed = stage.status === "complete";
-            const StageIcon = completed ? Check : Circle;
-            return (
-              <li key={stage.id} className="flex min-w-0 items-center gap-3 border border-border bg-background px-3 py-3">
-                <span className={`flex size-7 shrink-0 items-center justify-center rounded-full ${completed ? "bg-success/10 text-success" : "bg-muted text-muted-foreground"}`}>
-                  <StageIcon className="size-3.5" aria-hidden="true" />
-                </span>
-                <span className="min-w-0"><span className="block text-xs font-medium text-foreground">{stage.label}</span><span className={`mt-1 block text-[10px] ${completed ? "text-success" : "text-muted-foreground"}`}>{completed ? "Complete" : "Not run"}</span></span>
-                {index < workflowStages.length - 1 ? <span className="sr-only">Then</span> : null}
-              </li>
-            );
-          })}
-        </ol>
-      </Panel>
+      <WorkflowVisualization variant="dashboard" />
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(300px,0.85fr)]">
         <Panel className="p-5 sm:p-6">

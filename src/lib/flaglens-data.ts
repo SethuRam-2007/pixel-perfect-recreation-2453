@@ -14,13 +14,13 @@ export const analysisTotals = {
 } as const;
 
 export const workflowStages = [
-  { id: "sample", label: "Sample application", status: "complete" },
-  { id: "discovery", label: "Feature discovery", status: "complete" },
-  { id: "dependencies", label: "Dependency analysis", status: "complete" },
-  { id: "risks", label: "Risk detection", status: "pending" },
-  { id: "tests", label: "Test generation", status: "pending" },
-  { id: "verification", label: "Verification", status: "pending" },
-  { id: "explanation", label: "Explanation", status: "pending" },
+  { id: "source", label: "Source Code", detail: "Sample application", status: "complete", to: "/" },
+  { id: "discovery", label: "Feature Discovery", detail: "4 flags discovered", status: "complete", to: "/flags" },
+  { id: "dependencies", label: "Dependency Analysis", detail: "24 nodes · 34 relationships", status: "complete", to: "/graph" },
+  { id: "risks", label: "Risk Detection", detail: "Backend integration pending", status: "pending", to: "/risks" },
+  { id: "tests", label: "Test Generation", detail: "No generated tests", status: "pending", to: "/tests" },
+  { id: "verification", label: "Verification", detail: "Not run", status: "pending", to: "/results" },
+  { id: "explanation", label: "Explanation", detail: "Awaiting analysis evidence", status: "pending", to: "/explain" },
 ] as const;
 
 export const dependencyPath = [
@@ -71,4 +71,26 @@ export const sharedVariables = [
   { name: "discount", emphasis: "supporting" },
   { name: "items", emphasis: "supporting" },
   { name: "status", emphasis: "supporting" },
+] as const;
+
+export const riskPreviewData = {
+  statusLabel: "Preview Data",
+  firstFlag: "NEW_PAYMENT",
+  secondFlag: "NEW_ORDER_FLOW",
+  score: 90,
+  level: "HIGH",
+  evidence: [
+    { id: "shared-variable", label: "Shared Variable", value: "payment_token", detail: "Shared state between order creation and payment processing." },
+    { id: "shared-call-path", label: "Shared Call Path", value: "checkout()", detail: "Call path identified in the supplied development preview." },
+    { id: "dependency-chain", label: "Dependency Chain", value: "place_order() → charge()", detail: "Order creation to payment execution." },
+    { id: "runtime-failure", label: "Runtime Failure Path", value: 'RuntimeError("Payment token missing")', detail: "Supplied preview failure path; not a live execution result." },
+  ],
+  impactSummary: "The preview links shared payment state across order creation and payment execution and supplies a missing-token runtime failure path.",
+} as const;
+
+export const featureRelationships = [
+  { flag: "NEW_PAYMENT", relatedFunctions: ["charge()"], relatedFiles: ["payment.py"], connectedVariables: ["payment_token"], interactionCandidates: ["NEW_ORDER_FLOW"] },
+  { flag: "NEW_ORDER_FLOW", relatedFunctions: ["place_order()"], relatedFiles: ["orders.py"], connectedVariables: ["payment_token"], interactionCandidates: ["NEW_PAYMENT"] },
+  { flag: "DISCOUNT_ENGINE", relatedFunctions: ["apply_discount()"], relatedFiles: ["discount.py"], connectedVariables: [], interactionCandidates: [] },
+  { flag: "INVENTORY_SYNC", relatedFunctions: ["sync_inventory()"], relatedFiles: ["inventory.py"], connectedVariables: [], interactionCandidates: [] },
 ] as const;

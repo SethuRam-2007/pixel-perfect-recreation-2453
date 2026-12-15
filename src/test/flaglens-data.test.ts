@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   analysisTotals,
   checkoutCalls,
+  featureRelationships,
   flagFunctionMappings,
   flags,
+  riskPreviewData,
   sharedVariables,
   workflowStages,
 } from "@/lib/flaglens-data";
@@ -60,6 +62,31 @@ describe("FlagLens source analysis", () => {
       "pending",
       "pending",
     ]);
+  });
+
+  it("keeps the supplied risk example explicitly development-only", () => {
+    expect(riskPreviewData.statusLabel).toBe("Preview Data");
+    expect([riskPreviewData.firstFlag, riskPreviewData.secondFlag]).toEqual(["NEW_PAYMENT", "NEW_ORDER_FLOW"]);
+    expect(riskPreviewData.score).toBe(90);
+    expect(riskPreviewData.level).toBe("HIGH");
+    expect(riskPreviewData.evidence.map((item) => item.value)).toEqual([
+      "payment_token",
+      "checkout()",
+      "place_order() → charge()",
+      'RuntimeError("Payment token missing")',
+    ]);
+    expect(workflowStages.find((stage) => stage.id === "risks")?.status).toBe("pending");
+  });
+
+  it("shows only the supplied payment/order interaction as a preview candidate", () => {
+    expect(featureRelationships.find((item) => item.flag === "NEW_PAYMENT")).toEqual({
+      flag: "NEW_PAYMENT",
+      relatedFunctions: ["charge()"],
+      relatedFiles: ["payment.py"],
+      connectedVariables: ["payment_token"],
+      interactionCandidates: ["NEW_ORDER_FLOW"],
+    });
+    expect(featureRelationships.find((item) => item.flag === "DISCOUNT_ENGINE")?.interactionCandidates).toEqual([]);
   });
 
   it("highlights payment_token and lists the other four shared variables", () => {
