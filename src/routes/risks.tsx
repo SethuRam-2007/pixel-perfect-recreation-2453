@@ -1,19 +1,39 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { ArrowRight, CircleDashed, ListTree } from "lucide-react";
+import { useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { ArrowRight, ListTree, Loader2, Play, ShieldAlert } from "lucide-react";
 
 import { AppShell } from "@/components/flaglens/app-shell";
-import { PageHeading, Panel, SectionHeading } from "@/components/flaglens/visuals";
+import { EmptyPanel, ErrorPanel, LoadingPanel } from "@/components/flaglens/state-panels";
+import {
+  MetricTile,
+  PageHeading,
+  Panel,
+  RiskMeter,
+  SectionHeading,
+  StatusPill,
+} from "@/components/flaglens/visuals";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { flags } from "@/lib/flaglens-data";
+import {
+  useAnalyzeMutation,
+  useGenerateTestsMutation,
+  useRisksQuery,
+} from "@/hooks/use-flaglens";
+import type { RiskInteraction } from "@/lib/flaglens-types";
 
 export const Route = createFileRoute("/risks")({
   head: () => ({
     meta: [
-      { title: "Risk analysis · FlagLens" },
-      { name: "description", content: "Review the pending risk-engine analysis structure for discovered feature flags." },
-      { property: "og:title", content: "Risk analysis · FlagLens" },
-      { property: "og:description", content: "Review the pending risk-engine analysis structure for discovered feature flags." },
+      { title: "Risk Intelligence · FlagLens" },
+      {
+        name: "description",
+        content: "Inspect live pairwise feature-flag risk scores and evidence from GET /risks.",
+      },
+      { property: "og:title", content: "Risk Intelligence · FlagLens" },
+      {
+        property: "og:description",
+        content: "Inspect live pairwise feature-flag risk scores and evidence from GET /risks.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -21,32 +41,294 @@ export const Route = createFileRoute("/risks")({
   component: RiskAnalysisPage,
 });
 
+function toRiskPillStatus(level: RiskInteraction["risk_level"]) {
+  if (level === "HIGH") return "High risk" as const;
+  if (level === "MEDIUM") return "Potential risk" as const;
+  return "Safe" as const;
+}
+
 function RiskAnalysisPage() {
+  const navigate = useNavigate();
+  const risksQuery = useRisksQuery();
+  const analyzeMutation = useAnalyzeMutation();
+  const generateTestsMutation = useGenerateTestsMutation();
+  const [selectedPairId, setSelectedPairId] = useState<string | null>(null);
+
+  const risksData = risksQuery.data;
+  const risks = risksData?.risks ?? [];
+  const selectedRisk =
+    risks.find((item) => item.pair_id === selectedPairId) ?? risks[0] ?? null;
+
+  const handleGenerateTests = () => {
+    generateTestsMutation.mutate(undefined, {
+      onSuccess: () => {
+        void navigate({ to: "/tests" });
+      },
+    });
+  };
+
   return (
     <AppShell>
-      <PageHeading eyebrow="Pending stage / risk analysis" title="Risk analysis" description="The analysis structure is ready. Risk detection has not been run on the discovered dependencies." />
+      <PageHeading
+        eyebrow="Stage 3 / risk intelligence"
+        title="Risk Intelligence"
+        description="Pairwise feature-flag interaction risk scores, shared-state signals, and exception evidence from GET /risks."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => analyzeMutation.mutate(undefined)}
+              disabled={analyzeMutation.isPending}
+            >
+              {analyzeMutation.isPending ? <Loader2 className="animate-spin" /> : <Play />}
+              Re-run Analysis
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleGenerateTests}
+              disabled={generateTestsMutation.isPending || risks.length === 0}
+            >
+              {generateTestsMutation.isPending ? (
+                <Loader2 className="animate-spin" />
+              ) : (
+                <ArrowRight />
+              )}
+              {generateTestsMutation.isPending ? "Generating Tests..." : "Generate Tests"}
+            </Button>
+          </div>
+        }
+      />
 
-      <Panel className="mb-4 border-warning/30 bg-warning/5 p-5 sm:p-6">
-        <div className="flex items-start gap-3"><span className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-warning/10 text-warning"><CircleDashed className="size-5" /></span><div><h2 className="text-sm font-semibold text-foreground">Risk Engine Not Executed Yet</h2><p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">Dependency analysis is complete; risk scores and findings will appear here after the risk engine runs.</p></div></div>
-      </Panel>
-
-      <Panel className="overflow-hidden">
-        <div className="border-b border-border p-4 sm:p-5"><SectionHeading title="Flag-pair analysis" detail="Waiting for risk-engine output" action={<span className="flex items-center gap-1.5 text-[10px] text-muted-foreground"><ListTree className="size-3.5" />{flags.length} discovered flags</span>} /></div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[680px] text-left">
-            <thead className="bg-muted/30 text-[10px] uppercase tracking-[0.1em] text-muted-foreground"><tr><th className="px-5 py-3 font-medium">Flag Pair</th><th className="px-5 py-3 font-medium">Risk Score</th><th className="px-5 py-3 font-medium">Risk Level</th><th className="px-5 py-3 font-medium">Evidence</th></tr></thead>
-            <tbody className="divide-y divide-border">
-              {Array.from({ length: 4 }, (_, index) => <tr key={index}><td className="px-5 py-4"><div className="flex items-center gap-2"><Skeleton className="h-3 w-24" /><span className="text-xs text-muted-foreground">+</span><Skeleton className="h-3 w-24" /></div></td><td className="px-5 py-4"><Skeleton className="h-3 w-12" /></td><td className="px-5 py-4"><Skeleton className="h-5 w-16 rounded-sm" /></td><td className="px-5 py-4"><Skeleton className="h-3 w-32" /></td></tr>)}
-            </tbody>
-          </table>
+      {generateTestsMutation.isError ? (
+        <div className="mb-4">
+          <ErrorPanel
+            title="Test generation failed"
+            error={generateTestsMutation.error}
+            onRetry={handleGenerateTests}
+            isRetrying={generateTestsMutation.isPending}
+          />
         </div>
-        <p className="border-t border-border px-5 py-3 text-[10px] text-muted-foreground">Placeholder rows only · no risk results are available yet.</p>
-      </Panel>
+      ) : null}
 
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 text-[11px] text-muted-foreground">
-        <span>34 dependency relationships available for risk analysis</span>
-        <Button type="button" size="sm" variant="outline" disabled aria-disabled="true">Run risk engine <ArrowRight /></Button>
-      </div>
+      {risksQuery.isLoading ? (
+        <LoadingPanel title="Loading live risk intelligence from GET /risks..." rows={5} />
+      ) : risksQuery.isError ? (
+        <ErrorPanel
+          title="Unable to load risk intelligence"
+          error={risksQuery.error}
+          onRetry={() => void risksQuery.refetch()}
+          isRetrying={risksQuery.isFetching}
+        />
+      ) : !risksData || risks.length === 0 ? (
+        <EmptyPanel
+          title="No risk pairs analyzed yet"
+          description="Run project analysis to evaluate pairwise feature-flag interactions."
+          action={
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => analyzeMutation.mutate(undefined)}
+              disabled={analyzeMutation.isPending}
+            >
+              <Play />
+              Analyze Project
+            </Button>
+          }
+        />
+      ) : (
+        <>
+          <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
+            <MetricTile
+              label="Pairs analyzed"
+              value={risksData.total_pairs_analyzed}
+              detail={`${risksData.total_flags} flags evaluated`}
+              icon={ListTree}
+              tone="primary"
+            />
+            <MetricTile
+              label="High risk pairs"
+              value={risksData.summary.high}
+              detail="Targeted interaction tests required"
+              icon={ShieldAlert}
+              tone={risksData.summary.high > 0 ? "danger" : "success"}
+            />
+            <MetricTile
+              label="Medium risk pairs"
+              value={risksData.summary.medium}
+              detail="Moderate coupling signals"
+              icon={ListTree}
+              tone="warning"
+            />
+            <MetricTile
+              label="Low risk pairs"
+              value={risksData.summary.low}
+              detail="Below risk test threshold"
+              icon={ListTree}
+              tone="success"
+            />
+          </div>
+
+          <Panel className="overflow-hidden">
+            <div className="border-b border-border p-4 sm:p-5">
+              <SectionHeading
+                title="Flag-pair risk ranking"
+                detail="Select any flag pair to inspect score breakdown and evidence signals"
+                action={
+                  <span className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                    <ListTree className="size-3.5" />
+                    {risksData.total_pairs_analyzed} pairs · {risksData.summary.test_candidates} test
+                    candidate(s)
+                  </span>
+                }
+              />
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[740px] text-left">
+                <thead className="bg-muted/30 text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+                  <tr>
+                    <th className="px-5 py-3 font-medium">Flag Pair</th>
+                    <th className="px-5 py-3 font-medium">Risk Score</th>
+                    <th className="px-5 py-3 font-medium">Risk Level</th>
+                    <th className="px-5 py-3 font-medium">Shared Symbols</th>
+                    <th className="px-5 py-3 font-medium">Evidence</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {risks.map((risk) => {
+                    const isSelected = selectedRisk?.pair_id === risk.pair_id;
+                    return (
+                      <tr
+                        key={risk.pair_id}
+                        onClick={() => setSelectedPairId(risk.pair_id)}
+                        className={`cursor-pointer transition-colors hover:bg-accent/40 ${
+                          isSelected ? "bg-primary/10" : ""
+                        }`}
+                      >
+                        <td className="px-5 py-4">
+                          <code className="font-mono text-xs font-semibold text-foreground">
+                            {risk.flags.join(" + ")}
+                          </code>
+                          <p className="mt-1 font-mono text-[10px] text-muted-foreground">
+                            {risk.affected_modules.join(", ")}
+                          </p>
+                        </td>
+                        <td className="px-5 py-4">
+                          <RiskMeter score={risk.risk_score} compact />
+                        </td>
+                        <td className="px-5 py-4">
+                          <StatusPill status={toRiskPillStatus(risk.risk_level)} />
+                        </td>
+                        <td className="px-5 py-4">
+                          {risk.shared_symbols.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {risk.shared_symbols.map((symbol) => (
+                                <Badge
+                                  key={symbol}
+                                  variant="outline"
+                                  className="font-mono text-[10px]"
+                                >
+                                  {symbol}
+                                </Badge>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground">None</span>
+                          )}
+                        </td>
+                        <td className="px-5 py-4 text-xs text-muted-foreground">
+                          <span className="font-medium text-foreground">
+                            {risk.evidence.length} signal{risk.evidence.length === 1 ? "" : "s"}
+                          </span>
+                          {risk.reachable_exceptions[0] ? (
+                            <p className="mt-1 font-mono text-[10px] text-danger">
+                              {risk.reachable_exceptions[0]}
+                            </p>
+                          ) : null}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Panel>
+
+          {selectedRisk ? (
+            <Panel className="mt-4 p-5 sm:p-6">
+              <SectionHeading
+                title={`Evidence breakdown · ${selectedRisk.flags.join(" + ")}`}
+                detail={`Score ${selectedRisk.risk_score}/100 · ${selectedRisk.risk_level} risk · Modules: ${selectedRisk.affected_modules.join(", ")}`}
+                action={<StatusPill status={toRiskPillStatus(selectedRisk.risk_level)} />}
+              />
+
+              <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {[
+                  { label: "Shared function", value: selectedRisk.score_breakdown.shared_function },
+                  { label: "Shared state", value: selectedRisk.score_breakdown.shared_state },
+                  {
+                    label: "Conditional path",
+                    value: selectedRisk.score_breakdown.conditional_path,
+                  },
+                  { label: "Exception path", value: selectedRisk.score_breakdown.exception_path },
+                ].map((item) => (
+                  <div key={item.label} className="border border-border bg-background px-3 py-2.5">
+                    <p className="text-[10px] text-muted-foreground">{item.label}</p>
+                    <p className="mt-1 font-mono text-sm font-semibold text-foreground">
+                      +{item.value} pts
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-3">
+                {selectedRisk.evidence.map((ev) => (
+                  <div
+                    key={ev.evidence_id}
+                    className="border border-border bg-background p-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Badge variant="outline" className="font-mono text-[10px]">
+                          {ev.signal_type}
+                        </Badge>
+                        <span className="font-mono text-[11px] text-primary">
+                          {ev.file_path}:{ev.function_name}
+                          {ev.line_number ? `:${ev.line_number}` : ""}
+                        </span>
+                      </div>
+                      <span className="font-mono text-[11px] font-semibold text-foreground">
+                        {ev.severity} (+{ev.points} pts)
+                      </span>
+                    </div>
+                    <p className="mt-2 text-xs leading-5 text-muted-foreground">{ev.summary}</p>
+                    {ev.graph_path.length > 0 ? (
+                      <p className="mt-2 font-mono text-[10px] text-muted-foreground">
+                        Path: {ev.graph_path.join(" → ")}
+                      </p>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+
+              {selectedRisk.recommended_test_focus ? (
+                <div className="mt-4 border border-primary/25 bg-primary/5 p-4 text-xs">
+                  <p className="font-semibold text-foreground">Recommended test focus</p>
+                  <p className="mt-1 font-mono text-[11px] text-muted-foreground">
+                    Entry point: {selectedRisk.recommended_test_focus.entry_point} · Flags:{" "}
+                    {Object.entries(selectedRisk.recommended_test_focus.flag_assignments)
+                      .map(([k, v]) => `${k}=${String(v)}`)
+                      .join(", ")}
+                  </p>
+                </div>
+              ) : null}
+            </Panel>
+          ) : null}
+        </>
+      )}
     </AppShell>
   );
 }

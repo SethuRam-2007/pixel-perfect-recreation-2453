@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useLocation } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import {
   BookOpenCheck,
   Braces,
@@ -7,20 +7,27 @@ import {
   GitBranch,
   GitFork,
   Hexagon,
-  Network,
-  Workflow,
   ListTree,
   ScanSearch,
   Sparkles,
+  Workflow,
 } from "lucide-react";
 
+import {
+  useExplanationsQuery,
+  useFlagsQuery,
+  useGeneratedTestsQuery,
+  useGraphQuery,
+  useHealthQuery,
+  useResultsQuery,
+  useRisksQuery,
+} from "@/hooks/use-flaglens";
+import { getApiBaseUrl } from "@/lib/flaglens-api";
 import { cn } from "@/lib/utils";
-import { Link } from "@tanstack/react-router";
 
 const navigation = [
   { label: "Analysis summary", to: "/", icon: ScanSearch },
   { label: "Feature discovery", to: "/flags", icon: Braces },
-  { label: "Feature explorer", to: "/explorer", icon: Network },
   { label: "Dependency graph", to: "/graph", icon: GitBranch },
   { label: "Risk Intelligence", to: "/risks", icon: ListTree },
   { label: "Test generation", to: "/tests", icon: BookOpenCheck },
@@ -34,36 +41,75 @@ function NavItems({ mobile = false }: { mobile?: boolean }) {
 
   return (
     <div className={mobile ? "flex shrink-0 items-center gap-1" : "mb-6"}>
-      {!mobile ? <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Analysis workflow</p> : null}
+      {!mobile ? (
+        <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+          Analysis workflow
+        </p>
+      ) : null}
       {navigation.map((item) => {
-            const Icon = item.icon;
-            const active = pathname === item.to;
-            return (
-              <Link
-                key={item.to}
-                to={item.to}
-                className={cn(
-                  "flex items-center gap-3 whitespace-nowrap rounded-sm px-3 py-2 text-xs font-medium transition-colors",
-                  mobile ? "shrink-0" : "mb-1",
-                  active ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground",
-                )}
-                aria-current={active ? "page" : undefined}
-              >
-                <Icon className={cn("size-4 shrink-0", active && "text-primary")} aria-hidden="true" />
-                {item.label}
-              </Link>
-            );
+        const Icon = item.icon;
+        const active = pathname === item.to;
+        return (
+          <Link
+            key={item.to}
+            to={item.to}
+            className={cn(
+              "flex items-center gap-3 whitespace-nowrap rounded-sm px-3 py-2 text-xs font-medium transition-colors",
+              mobile ? "shrink-0" : "mb-1",
+              active
+                ? "bg-primary/10 text-foreground"
+                : "text-muted-foreground hover:bg-accent hover:text-foreground",
+            )}
+            aria-current={active ? "page" : undefined}
+          >
+            <Icon className={cn("size-4 shrink-0", active && "text-primary")} aria-hidden="true" />
+            {item.label}
+          </Link>
+        );
       })}
     </div>
   );
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const healthQuery = useHealthQuery();
+  const flagsQuery = useFlagsQuery();
+  const graphQuery = useGraphQuery();
+  const risksQuery = useRisksQuery();
+  const generatedTestsQuery = useGeneratedTestsQuery();
+  const resultsQuery = useResultsQuery();
+  const explanationsQuery = useExplanationsQuery();
+
+  const completedStages = [
+    Boolean(flagsQuery.data && flagsQuery.data.total > 0),
+    Boolean(graphQuery.data && graphQuery.data.nodes.length > 0),
+    Boolean(risksQuery.data && risksQuery.data.risks.length > 0),
+    Boolean(generatedTestsQuery.data || resultsQuery.data),
+    Boolean(resultsQuery.data),
+    Boolean(explanationsQuery.data && explanationsQuery.data.total_explanations > 0),
+  ].filter(Boolean).length;
+
+  const isHealthy = healthQuery.data?.status === "ok";
+  const isCheckingHealth = healthQuery.isLoading;
+
+  const statusDotClass = isHealthy
+    ? "bg-success"
+    : isCheckingHealth
+      ? "bg-warning animate-pulse"
+      : "bg-danger";
+  const statusLabel = isHealthy
+    ? "Backend connected"
+    : isCheckingHealth
+      ? "Checking backend..."
+      : "Backend unreachable";
+
   return (
     <div className="min-h-screen bg-background text-foreground">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-border bg-sidebar px-3 py-5 lg:flex">
         <Link to="/" className="mb-8 flex items-center gap-3 px-3" aria-label="FlagLens overview">
-          <span className="flex size-9 items-center justify-center rounded-md bg-primary text-primary-foreground"><Hexagon className="size-5" aria-hidden="true" /></span>
+          <span className="flex size-9 items-center justify-center rounded-md bg-primary text-primary-foreground">
+            <Hexagon className="size-5" aria-hidden="true" />
+          </span>
           <span className="min-w-0">
             <span className="block text-sm font-semibold text-sidebar-foreground">FlagLens</span>
             <span className="block text-[10px] text-muted-foreground">CODE ANALYSIS PIPELINE</span>
@@ -73,8 +119,13 @@ export function AppShell({ children }: { children: ReactNode }) {
           <NavItems />
         </nav>
         <div className="border-t border-border px-3 pt-4">
-          <div className="flex items-center gap-2 text-xs text-muted-foreground"><span className="size-2 rounded-full bg-success" />Sample analysis loaded</div>
-          <p className="mt-3 text-[10px] leading-5 text-muted-foreground">Source artifacts and dependency paths.</p>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className={cn("size-2 rounded-full", statusDotClass)} />
+            <span>{statusLabel}</span>
+          </div>
+          <p className="mt-2 truncate font-mono text-[10px] text-muted-foreground" title={getApiBaseUrl()}>
+            {getApiBaseUrl()}
+          </p>
         </div>
       </aside>
 
@@ -87,14 +138,16 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span>main</span>
           </div>
           <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-            <span className="size-1.5 rounded-full bg-success" />
+            <span className={cn("size-1.5 rounded-full", statusDotClass)} />
             <span className="hidden sm:inline">Analysis stages</span>
-            <span>3 complete</span>
+            <span>{completedStages} / 6 complete</span>
           </div>
         </header>
 
         <div className="border-b border-border px-3 py-2 lg:hidden">
-          <nav className="flex gap-1 overflow-x-auto pb-1" aria-label="Main navigation"><NavItems mobile /></nav>
+          <nav className="flex gap-1 overflow-x-auto pb-1" aria-label="Main navigation">
+            <NavItems mobile />
+          </nav>
         </div>
 
         <main className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8 lg:px-8">

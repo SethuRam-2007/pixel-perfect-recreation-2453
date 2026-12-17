@@ -130,11 +130,16 @@ export function RiskMeter({ score, compact = false }: { score: number; compact?:
 export function Panel({
   children,
   className,
-}: {
+  ...props
+}: React.HTMLAttributes<HTMLElement> & {
   children: ReactNode;
   className?: string;
 }) {
-  return <section className={cn("border border-border bg-card", className)}>{children}</section>;
+  return (
+    <section className={cn("border border-border bg-card", className)} {...props}>
+      {children}
+    </section>
+  );
 }
 
 export function EmptyHint({ children }: { children: ReactNode }) {

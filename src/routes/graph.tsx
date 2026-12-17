@@ -1,19 +1,30 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowDown, ArrowRight, Minus, Plus, RotateCcw } from "lucide-react";
+import { ArrowRight, Loader2, Minus, Play, Plus, RotateCcw } from "lucide-react";
 
 import { AppShell } from "@/components/flaglens/app-shell";
+import { EmptyPanel, ErrorPanel, LoadingPanel } from "@/components/flaglens/state-panels";
 import { PageHeading, Panel, SectionHeading } from "@/components/flaglens/visuals";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { analysisTotals, checkoutCalls, dependencyPath, flagFunctionMappings, sharedVariables } from "@/lib/flaglens-data";
+import { useAnalyzeMutation, useGraphQuery } from "@/hooks/use-flaglens";
+import type { GraphEdge, GraphNode, SharedVariable } from "@/lib/flaglens-types";
 
 export const Route = createFileRoute("/graph")({
   head: () => ({
     meta: [
       { title: "Dependency graph · FlagLens" },
-      { name: "description", content: "Explore discovered feature-flag, function-call, and shared-variable dependencies." },
+      {
+        name: "description",
+        content:
+          "Explore live feature-flag, function-call, file, and shared-variable dependencies from GET /graph.",
+      },
       { property: "og:title", content: "Dependency graph · FlagLens" },
-      { property: "og:description", content: "Explore discovered feature-flag, function-call, and shared-variable dependencies." },
+      {
+        property: "og:description",
+        content:
+          "Explore live feature-flag, function-call, file, and shared-variable dependencies from GET /graph.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -21,146 +32,702 @@ export const Route = createFileRoute("/graph")({
   component: DependencyGraphPage,
 });
 
-const graphNodes = [
-  ...flagFunctionMappings.map((item) => ({
-    id: item.flag,
-    label: item.flag,
-    kind: "Feature flag",
-    detail: `Discovered in ${item.file}, connected to ${item.functionName}.`,
-    file: item.file,
-  })),
-  ...flagFunctionMappings.map((item) => ({
-    id: item.functionName,
-    label: item.functionName,
-    kind: "Function",
-    detail: `Entry function for ${item.flag}.`,
-    file: item.file,
-  })),
-  { id: "checkout()", label: "checkout()", kind: "Function", detail: "Calls charge(), place_order(), apply_discount(), and sync_inventory().", file: "sample application" },
-  { id: "payment_token", label: "payment_token", kind: "Shared variable", detail: "Shared state between place_order() and charge().", file: "sample application" },
-] as const;
-
-const graphEdges = [
-  ...flagFunctionMappings.map((item) => ({ from: item.flag, to: item.functionName, kind: "flag" as const })),
-  ...checkoutCalls.map((functionName) => ({ from: "checkout()", to: functionName, kind: "call" as const })),
-  { from: "checkout()", to: "apply_discount()", kind: "call" as const },
-  { from: "checkout()", to: "sync_inventory()", kind: "call" as const },
-  { from: "place_order()", to: "payment_token", kind: "shared" as const },
-  { from: "payment_token", to: "charge()", kind: "shared" as const },
-];
+type SelectionItem =
+  | {
+      type: "node";
+      id: string;
+      kind: string;
+      label: string;
+      file?: string;
+    }
+  | {
+      type: "shared";
+      id: string;
+      kind: "Shared variable";
+      label: string;
+      variable: SharedVariable;
+    };
 
 function DependencyGraphPage() {
-  const [selectedId, setSelectedId] = useState<string>("payment_token");
+  const graphQuery = useGraphQuery();
+  const analyzeMutation = useAnalyzeMutation();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
-  const selectedNode = graphNodes.find((node) => node.id === selectedId) ?? graphNodes[0];
+  const [nodeKindFilter, setNodeKindFilter] = useState<"all" | "flag" | "function" | "file">("all");
+  const [edgeRelationFilter, setEdgeRelationFilter] = useState<
+    "all" | "checks" | "calls" | "defined_in"
+  >("all");
 
-  if (!selectedNode) return null;
+  const graph = graphQuery.data;
+
+  const derived = useMemo(() => {
+    if (!graph) return null;
+
+    const nodesById = new Map<string, GraphNode>();
+    for (const node of graph.nodes) {
+      nodesById.set(node.id, node);
+    }
+
+    const flagNodes = graph.nodes.filter((n) => n.kind === "flag");
+    const functionNodes = graph.nodes.filter((n) => n.kind === "function");
+    const fileNodes = graph.nodes.filter((n) => n.kind === "file");
+
+    const checkEdges = graph.edges.filter((e) => e.relation === "checks");
+    const callEdges = graph.edges.filter((e) => e.relation === "calls");
+
+    // Map each flag -> entry functions it checks
+    const flagEntryPairs = checkEdges
+      .map((edge) => ({
+        flag: nodesById.get(edge.source),
+        fn: nodesById.get(edge.target),
+      }))
+      .filter((pair): pair is { flag: GraphNode; fn: GraphNode } => Boolean(pair.flag && pair.fn));
+
+    // Find orchestrator functions that call 2+ flagged entry functions (e.g., checkout)
+    const entryFnIds = new Set(flagEntryPairs.map((pair) => pair.fn.id));
+    const callerCounts = new Map<string, number>();
+    for (const edge of callEdges) {
+      if (entryFnIds.has(edge.target)) {
+        callerCounts.set(edge.source, (callerCounts.get(edge.source) ?? 0) + 1);
+      }
+    }
+    const orchestratorIds = Array.from(callerCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([id]) => id);
+    const primaryOrchestrator = orchestratorIds[0]
+      ? nodesById.get(orchestratorIds[0])
+      : undefined;
+
+    // Shared variables connected to flagged entry functions
+    const flaggedFnKeys = new Set(
+      flagEntryPairs.map((pair) => `${pair.fn.file ?? ""}:${pair.fn.label}`),
+    );
+    const sharedWithFlags = graph.shared_variables.filter((variable) =>
+      variable.functions.some((fn) => flaggedFnKeys.has(`${fn.file}:${fn.name}`)),
+    );
+
+    const primarySharedVar =
+      sharedWithFlags.find((v) => v.name === "payment_token") ??
+      sharedWithFlags[0] ??
+      graph.shared_variables[0];
+
+    return {
+      nodesById,
+      flagNodes,
+      functionNodes,
+      fileNodes,
+      checkEdges,
+      callEdges,
+      flagEntryPairs,
+      primaryOrchestrator,
+      sharedWithFlags,
+      primarySharedVar,
+    };
+  }, [graph]);
+
+  const activeSelection: SelectionItem | null = useMemo(() => {
+    if (!graph || !derived) return null;
+    const effectiveId =
+      selectedId ??
+      (derived.primarySharedVar ? `shared:${derived.primarySharedVar.name}` : graph.nodes[0]?.id ?? null);
+
+    if (!effectiveId) return null;
+
+    if (effectiveId.startsWith("shared:")) {
+      const varName = effectiveId.slice("shared:".length);
+      const variable = graph.shared_variables.find((item) => item.name === varName);
+      if (variable) {
+        return {
+          type: "shared",
+          id: effectiveId,
+          kind: "Shared variable",
+          label: variable.name,
+          variable,
+        };
+      }
+    }
+
+    const node = derived.nodesById.get(effectiveId);
+    if (node) {
+      return {
+        type: "node",
+        id: node.id,
+        kind: node.kind === "flag" ? "Feature flag" : node.kind === "function" ? "Function" : "File",
+        label: node.kind === "function" ? `${node.label}()` : node.label,
+        ...(node.file ? { file: node.file } : {}),
+      };
+    }
+
+    return null;
+  }, [graph, derived, selectedId]);
+
+  const selectedIncoming: GraphEdge[] = useMemo(() => {
+    if (!graph || !activeSelection || activeSelection.type !== "node") return [];
+    return graph.edges.filter((edge) => edge.target === activeSelection.id);
+  }, [graph, activeSelection]);
+
+  const selectedOutgoing: GraphEdge[] = useMemo(() => {
+    if (!graph || !activeSelection || activeSelection.type !== "node") return [];
+    return graph.edges.filter((edge) => edge.source === activeSelection.id);
+  }, [graph, activeSelection]);
+
+  const filteredNodes = useMemo(() => {
+    if (!graph) return [];
+    if (nodeKindFilter === "all") return graph.nodes;
+    return graph.nodes.filter((node) => node.kind === nodeKindFilter);
+  }, [graph, nodeKindFilter]);
+
+  const filteredEdges = useMemo(() => {
+    if (!graph) return [];
+    if (edgeRelationFilter === "all") return graph.edges;
+    return graph.edges.filter((edge) => edge.relation === edgeRelationFilter);
+  }, [graph, edgeRelationFilter]);
 
   return (
     <AppShell>
-      <PageHeading eyebrow="Completed stage / dependency analysis" title="Dependency graph" description="Explore feature declarations, call relationships, and shared application state." />
+      <PageHeading
+        eyebrow="Stage 2 / dependency analysis"
+        title="Dependency graph"
+        description="Explore actual feature flags, function call paths, source files, and shared variables returned by GET /graph."
+        actions={
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => analyzeMutation.mutate(undefined)}
+            disabled={analyzeMutation.isPending}
+          >
+            {analyzeMutation.isPending ? <Loader2 className="animate-spin" /> : <Play />}
+            Rebuild Graph
+          </Button>
+        }
+      />
 
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-        {[
-          { label: "Graph nodes", value: analysisTotals.graphNodes },
-          { label: "Relationships", value: analysisTotals.graphRelationships },
-          { label: "Functions", value: analysisTotals.discoveredFunctions },
-          { label: "Analyzed files", value: analysisTotals.analyzedFiles },
-        ].map((item) => <div key={item.label} className="border border-border bg-card px-4 py-3"><p className="text-[10px] text-muted-foreground">{item.label}</p><p className="mt-1 font-mono text-lg font-semibold tabular-nums text-foreground">{item.value}</p></div>)}
-      </div>
-
-      <Panel className="overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
-          <SectionHeading title="Key dependency paths" detail={`${graphEdges.length} focal relationships · source-declared calls and shared state`} />
-          <div className="flex items-center gap-1">
-            <Button size="icon" variant="ghost" aria-label="Zoom out" title="Zoom out" onClick={() => setZoom((value) => Math.max(0.75, Math.round((value - 0.1) * 10) / 10))}><Minus /></Button>
-            <span className="w-11 text-center font-mono text-[10px] text-muted-foreground">{Math.round(zoom * 100)}%</span>
-            <Button size="icon" variant="ghost" aria-label="Zoom in" title="Zoom in" onClick={() => setZoom((value) => Math.min(1.2, Math.round((value + 0.1) * 10) / 10))}><Plus /></Button>
-            <Button size="icon" variant="ghost" aria-label="Reset zoom" title="Reset zoom" onClick={() => setZoom(1)}><RotateCcw /></Button>
+      {graphQuery.isLoading ? (
+        <LoadingPanel title="Fetching dependency graph from GET /graph..." rows={5} />
+      ) : graphQuery.isError ? (
+        <ErrorPanel
+          title="Unable to load dependency graph"
+          error={graphQuery.error}
+          onRetry={() => void graphQuery.refetch()}
+          isRetrying={graphQuery.isFetching}
+        />
+      ) : !graph || !derived || graph.nodes.length === 0 ? (
+        <EmptyPanel
+          title="Dependency graph is empty"
+          description="Run project analysis to build nodes, edges, and shared variable mappings."
+          action={
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => analyzeMutation.mutate(undefined)}
+              disabled={analyzeMutation.isPending}
+            >
+              <Play />
+              Analyze Project
+            </Button>
+          }
+        />
+      ) : (
+        <>
+          <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-5">
+            {[
+              { label: "Graph nodes", value: graph.nodes.length },
+              { label: "Relationships", value: graph.edges.length },
+              { label: "Functions", value: derived.functionNodes.length },
+              { label: "Analyzed files", value: derived.fileNodes.length },
+              { label: "Shared variables", value: graph.shared_variables.length },
+            ].map((item) => (
+              <div key={item.label} className="border border-border bg-card px-4 py-3">
+                <p className="text-[10px] text-muted-foreground">{item.label}</p>
+                <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-foreground">
+                  {item.value}
+                </p>
+              </div>
+            ))}
           </div>
-        </div>
 
-        <div className="overflow-auto p-4 sm:p-5">
-          <div className="relative mx-auto h-[548px] min-w-[980px] origin-top-left transition-transform duration-200" style={{ transform: `scale(${zoom})`, width: `${100 / zoom}%` }}>
-            <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 980 548" aria-hidden="true">
-              <defs>
-                <marker id="dependency-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" className="graph-arrow" /></marker>
-                <marker id="shared-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" className="graph-arrow-shared" /></marker>
-              </defs>
-              <path d="M190 99 C285 99 300 94 390 94" className="graph-edge" markerEnd="url(#dependency-arrow)" />
-              <path d="M190 213 C285 213 300 210 390 210" className="graph-edge" markerEnd="url(#dependency-arrow)" />
-              <path d="M190 327 C285 327 300 326 390 326" className="graph-edge" markerEnd="url(#dependency-arrow)" />
-              <path d="M190 441 C285 441 300 442 390 442" className="graph-edge" markerEnd="url(#dependency-arrow)" />
-              <path d="M570 274 C628 245 648 96 774 96" className="graph-edge graph-edge-call" markerEnd="url(#dependency-arrow)" />
-              <path d="M570 274 C656 262 660 210 774 210" className="graph-edge graph-edge-call" markerEnd="url(#dependency-arrow)" />
-              <path d="M570 274 C656 286 660 326 774 326" className="graph-edge graph-edge-call" markerEnd="url(#dependency-arrow)" />
-              <path d="M570 274 C628 306 648 442 774 442" className="graph-edge graph-edge-call" markerEnd="url(#dependency-arrow)" />
-              <path d="M570 210 C614 190 618 150 676 150" className="graph-edge graph-edge-shared" markerEnd="url(#shared-arrow)" />
-              <path d="M676 150 C630 130 610 94 562 94" className="graph-edge graph-edge-shared" markerEnd="url(#shared-arrow)" />
-              <path d="M280 35H340" className="graph-legend-line" />
-              <path d="M470 35H530" className="graph-legend-call" />
-              <path d="M650 35H710" className="graph-legend-shared" />
-            </svg>
+          <Panel className="overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
+              <SectionHeading
+                title="Live flag & call topology"
+                detail={`${graph.nodes.length} nodes · ${graph.edges.length} relationships · ${graph.shared_variables.length} shared variables`}
+              />
+              <div className="flex items-center gap-1">
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Zoom out"
+                  title="Zoom out"
+                  onClick={() =>
+                    setZoom((value) => Math.max(0.75, Math.round((value - 0.1) * 10) / 10))
+                  }
+                >
+                  <Minus />
+                </Button>
+                <span className="w-11 text-center font-mono text-[10px] text-muted-foreground">
+                  {Math.round(zoom * 100)}%
+                </span>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Zoom in"
+                  title="Zoom in"
+                  onClick={() =>
+                    setZoom((value) => Math.min(1.2, Math.round((value + 0.1) * 10) / 10))
+                  }
+                >
+                  <Plus />
+                </Button>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Reset zoom"
+                  title="Reset zoom"
+                  onClick={() => setZoom(1)}
+                >
+                  <RotateCcw />
+                </Button>
+              </div>
+            </div>
 
-            <div className="absolute left-2 top-7 text-[9px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Feature flags</div>
-            <div className="absolute left-[39%] top-7 text-[9px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Entry functions</div>
-            <div className="absolute left-[69%] top-7 text-[9px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Shared state</div>
-            <div className="absolute left-[79%] top-7 text-[9px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">checkout() calls</div>
+            <LiveGraphCanvas
+              derived={derived}
+              sharedVariables={graph.shared_variables}
+              selectedId={activeSelection?.id ?? ""}
+              onSelect={setSelectedId}
+              zoom={zoom}
+            />
 
-            {flagFunctionMappings.map((item, index) => {
-              const y = 70 + index * 114;
-              return <GraphNode key={item.flag} id={item.flag} label={item.flag} kind="flag" selected={selectedId === item.flag} onSelect={setSelectedId} className="left-2" style={{ top: y, width: 184 }} />;
-            })}
-            {flagFunctionMappings.map((item, index) => {
-              const y = 70 + index * 114;
-              return <GraphNode key={item.functionName} id={item.functionName} label={item.functionName} kind="function" selected={selectedId === item.functionName} onSelect={setSelectedId} className="left-[39%]" style={{ top: y, width: 180 }} />;
-            })}
-            <GraphNode id="checkout()" label="checkout()" kind="function" selected={selectedId === "checkout()"} onSelect={setSelectedId} className="left-[39%]" style={{ top: 250, width: 180 }} />
-            <GraphNode id="payment_token" label="payment_token" kind="shared" selected={selectedId === "payment_token"} onSelect={setSelectedId} className="left-[69%]" style={{ top: 126, width: 132 }} />
-            {flagFunctionMappings.map((item, index) => {
-              const y = 70 + index * 114;
-              return <GraphNode key={`${item.flag}-checkout-call`} id={`checkout-calls-${item.functionName}`} label={item.functionName} kind="call" selected={selectedId === "checkout()"} onSelect={() => setSelectedId("checkout()")} className="left-[79%]" style={{ top: y, width: 176 }} />;
-            })}
+            <div className="grid border-t border-border lg:grid-cols-[minmax(0,1fr)_360px]">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 text-[10px] text-muted-foreground sm:px-5">
+                <span className="flex items-center gap-2">
+                  <i className="size-2 rounded-full bg-primary" />
+                  Flag → function (`checks`)
+                </span>
+                <span className="flex items-center gap-2">
+                  <i className="size-2 rounded-full bg-muted-foreground" />
+                  Orchestrator (`calls`)
+                </span>
+                <span className="flex items-center gap-2">
+                  <i className="size-2 rounded-full bg-warning" />
+                  Shared variable path
+                </span>
+                <span className="text-muted-foreground">
+                  Showing focal topology from {graph.edges.length} analyzed relationships
+                </span>
+              </div>
+
+              <aside className="border-t border-border bg-muted/20 p-4 lg:border-l lg:border-t-0">
+                {activeSelection ? (
+                  <>
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+                      Selected · {activeSelection.kind}
+                    </p>
+                    <h2 className="mt-2 break-all font-mono text-xs font-semibold text-foreground">
+                      {activeSelection.label}
+                    </h2>
+                    {activeSelection.type === "shared" ? (
+                      <div className="mt-2 space-y-2 text-[11px] text-muted-foreground">
+                        <p>
+                          Used across {activeSelection.variable.functions.length} functions:
+                        </p>
+                        <ul className="space-y-1 font-mono text-[10px] text-foreground">
+                          {activeSelection.variable.functions.map((fn) => (
+                            <li key={`${fn.file}:${fn.name}`}>
+                              {fn.name}() · {fn.file}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : (
+                      <div className="mt-2 space-y-2 text-[11px] text-muted-foreground">
+                        {activeSelection.file ? (
+                          <p>
+                            Source:{" "}
+                            <span className="font-mono text-foreground">{activeSelection.file}</span>
+                          </p>
+                        ) : null}
+                        <p>
+                          Incoming edges: {selectedIncoming.length} · Outgoing edges:{" "}
+                          {selectedOutgoing.length}
+                        </p>
+                        {selectedOutgoing.length > 0 ? (
+                          <div className="space-y-1 pt-1">
+                            <p className="text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+                              Outgoing
+                            </p>
+                            {selectedOutgoing.slice(0, 5).map((edge) => (
+                              <p
+                                key={`${edge.source}:${edge.relation}:${edge.target}`}
+                                className="truncate font-mono text-[10px] text-foreground"
+                              >
+                                {edge.relation} →{" "}
+                                {derived.nodesById.get(edge.target)?.label ?? edge.target}
+                              </p>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    )}
+                  </>
+                ) : null}
+              </aside>
+            </div>
+          </Panel>
+
+          <Panel className="mt-4 p-5 sm:p-6">
+            <SectionHeading
+              title="Shared Variable Analysis"
+              detail={`${graph.shared_variables.length} shared symbols detected by GET /graph`}
+            />
+            <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+              {derived.primarySharedVar ? (
+                <div className="border-l-2 border-warning bg-warning/5 px-4 py-3">
+                  <p className="text-[9px] uppercase tracking-[0.1em] text-muted-foreground">
+                    Primary flagged shared variable
+                  </p>
+                  <h3 className="mt-1 font-mono text-sm font-semibold text-foreground">
+                    {derived.primarySharedVar.name}
+                  </h3>
+                  <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                    Shared across {derived.primarySharedVar.functions.length} functions in the
+                    dependency graph.
+                  </p>
+                  <p className="mt-2 font-mono text-[11px] text-foreground">
+                    {derived.primarySharedVar.functions
+                      .map((fn) => `${fn.name}() (${fn.file})`)
+                      .join(" ↔ ")}
+                  </p>
+                </div>
+              ) : null}
+
+              <div>
+                <p className="mb-2 text-[9px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+                  All detected shared variables ({graph.shared_variables.length})
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {graph.shared_variables.map((variable) => {
+                    const isSelected = activeSelection?.id === `shared:${variable.name}`;
+                    return (
+                      <button
+                        key={variable.name}
+                        type="button"
+                        className={`rounded-sm border px-2.5 py-1.5 font-mono text-[10px] transition-colors ${
+                          isSelected
+                            ? "border-warning bg-warning/15 text-foreground"
+                            : "border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                        }`}
+                        onClick={() => setSelectedId(`shared:${variable.name}`)}
+                      >
+                        {variable.name} ({variable.functions.length})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </Panel>
+
+          <div className="mt-4 grid gap-4 lg:grid-cols-2">
+            <Panel className="overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3 sm:px-5">
+                <SectionHeading
+                  title="Graph nodes"
+                  detail={`${filteredNodes.length} of ${graph.nodes.length} nodes`}
+                />
+                <div className="flex flex-wrap gap-1">
+                  {(["all", "flag", "function", "file"] as const).map((kind) => (
+                    <Button
+                      key={kind}
+                      type="button"
+                      size="sm"
+                      variant={nodeKindFilter === kind ? "secondary" : "ghost"}
+                      className="h-7 px-2 text-[10px] capitalize"
+                      onClick={() => setNodeKindFilter(kind)}
+                    >
+                      {kind}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+              <div className="max-h-72 divide-y divide-border overflow-auto">
+                {filteredNodes.map((node) => (
+                  <button
+                    key={node.id}
+                    type="button"
+                    onClick={() => setSelectedId(node.id)}
+                    className={`flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-accent/50 sm:px-5 ${
+                      activeSelection?.id === node.id ? "bg-primary/10" : ""
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-mono text-xs text-foreground">{node.label}</p>
+                      <p className="truncate font-mono text-[10px] text-muted-foreground">
+                        {node.file ? `${node.file} · ` : ""}
+                        {node.id}
+                      </p>
+                    </div>
+                    <Badge variant="outline" className="shrink-0 font-mono text-[10px] uppercase">
+                      {node.kind}
+                    </Badge>
+                  </button>
+                ))}
+              </div>
+            </Panel>
+
+            <Panel className="overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3 sm:px-5">
+                <SectionHeading
+                  title="Graph relationships"
+                  detail={`${filteredEdges.length} of ${graph.edges.length} edges`}
+                />
+                <div className="flex flex-wrap gap-1">
+                  {(["all", "checks", "calls", "defined_in"] as const).map((relation) => (
+                    <Button
+                      key={relation}
+                      type="button"
+                      size="sm"
+                      variant={edgeRelationFilter === relation ? "secondary" : "ghost"}
+                      className="h-7 px-2 text-[10px]"
+                      onClick={() => setEdgeRelationFilter(relation)}
+                    >
+                      {relation}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+              <div className="max-h-72 divide-y divide-border overflow-auto">
+                {filteredEdges.map((edge) => {
+                  const sourceLabel = derived.nodesById.get(edge.source)?.label ?? edge.source;
+                  const targetLabel = derived.nodesById.get(edge.target)?.label ?? edge.target;
+                  return (
+                    <div
+                      key={`${edge.source}:${edge.relation}:${edge.target}`}
+                      className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs sm:px-5"
+                    >
+                      <div className="min-w-0 truncate font-mono text-[11px] text-foreground">
+                        {sourceLabel} <span className="text-primary">→</span> {targetLabel}
+                      </div>
+                      <Badge variant="outline" className="shrink-0 font-mono text-[10px]">
+                        {edge.relation}
+                      </Badge>
+                    </div>
+                  );
+                })}
+              </div>
+            </Panel>
           </div>
-        </div>
 
-        <div className="grid border-t border-border lg:grid-cols-[minmax(0,1fr)_330px]">
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 text-[10px] text-muted-foreground sm:px-5">
-            <span className="flex items-center gap-2"><i className="size-2 rounded-full bg-primary" />Flag entry point</span>
-            <span className="flex items-center gap-2"><i className="size-2 rounded-full bg-muted-foreground" />checkout() calls</span>
-            <span className="flex items-center gap-2"><i className="size-2 rounded-full bg-warning" />Shared variable path</span>
-            <span className="text-muted-foreground">Showing key dependencies from 34 analyzed relationships</span>
+          <div className="mt-4 flex justify-end border-t border-border pt-4">
+            <Button asChild size="sm" variant="ghost" className="text-primary">
+              <Link to="/risks">
+                Continue to risk intelligence <ArrowRight />
+              </Link>
+            </Button>
           </div>
-          <aside className="border-t border-border bg-muted/20 p-4 lg:border-l lg:border-t-0">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Selected node · {selectedNode.kind}</p>
-            <h2 className="mt-2 break-all font-mono text-xs font-semibold text-foreground">{selectedNode.label}</h2>
-            <p className="mt-2 text-[11px] leading-5 text-muted-foreground">{selectedNode.detail}</p>
-            <p className="mt-3 text-[10px] text-muted-foreground">Source: <span className="font-mono text-foreground">{selectedNode.file}</span></p>
-          </aside>
-        </div>
-      </Panel>
-
-      <Panel className="mt-4 p-5 sm:p-6">
-        <SectionHeading title="Shared Variable Analysis" detail="Shared state detected by the completed dependency analysis" />
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)]">
-          <div className="border-l-2 border-warning bg-warning/5 px-4 py-3">
-            <p className="text-[9px] uppercase tracking-[0.1em] text-muted-foreground">Primary shared variable</p>
-            <h3 className="mt-1 font-mono text-sm font-semibold text-foreground">payment_token</h3>
-            <p className="mt-2 text-xs leading-5 text-muted-foreground">Shared state between order creation and payment processing.</p>
-            <p className="mt-2 font-mono text-[11px] text-foreground">place_order() <span className="text-warning">↔</span> charge()</p>
-          </div>
-          <div>
-            <p className="mb-2 text-[9px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Other detected variables</p>
-            <div className="flex flex-wrap gap-2">{sharedVariables.filter((variable) => variable.name !== "payment_token").map((variable) => <button key={variable.name} type="button" className="rounded-sm border border-border bg-background px-2.5 py-1.5 font-mono text-[10px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground" onClick={() => setSelectedId("payment_token")}>{variable.name}</button>)}</div>
-          </div>
-        </div>
-        <div className="mt-5 border-t border-border pt-4"><Button asChild size="sm" variant="ghost" className="-ml-3 text-primary"><Link to="/risks">Continue to risk analysis <ArrowRight /></Link></Button></div>
-      </Panel>
+        </>
+      )}
     </AppShell>
   );
 }
 
-function GraphNode({
+function LiveGraphCanvas({
+  derived,
+  sharedVariables,
+  selectedId,
+  onSelect,
+  zoom,
+}: {
+  derived: {
+    flagEntryPairs: Array<{ flag: GraphNode; fn: GraphNode }>;
+    primaryOrchestrator: GraphNode | undefined;
+    callEdges: GraphEdge[];
+    sharedWithFlags: SharedVariable[];
+    primarySharedVar: SharedVariable | undefined;
+  };
+  sharedVariables: SharedVariable[];
+  selectedId: string;
+  onSelect: (id: string) => void;
+  zoom: number;
+}) {
+  const rowCount = Math.max(derived.flagEntryPairs.length, 1);
+  const canvasHeight = Math.max(420, 100 + rowCount * 112);
+
+  const orchestratorY = Math.round(canvasHeight / 2 - 24);
+  const primaryShared = derived.primarySharedVar ?? sharedVariables[0];
+
+  // Determine which entry functions touch the primary shared variable
+  const sharedConnectedFnIndices = derived.flagEntryPairs
+    .map((pair, idx) => {
+      if (!primaryShared) return -1;
+      const matches = primaryShared.functions.some(
+        (fn) => fn.name === pair.fn.label && fn.file === pair.fn.file,
+      );
+      return matches ? idx : -1;
+    })
+    .filter((idx) => idx >= 0);
+
+  const sharedY =
+    sharedConnectedFnIndices.length > 0
+      ? Math.round(
+          sharedConnectedFnIndices.reduce((acc, idx) => acc + (70 + idx * 112), 0) /
+            sharedConnectedFnIndices.length,
+        )
+      : 126;
+
+  // Determine which entry functions are called by the primary orchestrator
+  const orchestratorCallees = new Set(
+    derived.callEdges
+      .filter((edge) => edge.source === derived.primaryOrchestrator?.id)
+      .map((edge) => edge.target),
+  );
+
+  return (
+    <div className="overflow-auto p-4 sm:p-5">
+      <div
+        className="relative mx-auto min-w-[980px] origin-top-left transition-transform duration-200"
+        style={{
+          height: canvasHeight,
+          transform: `scale(${zoom})`,
+          width: `${100 / zoom}%`,
+        }}
+      >
+        <svg
+          className="pointer-events-none absolute inset-0 h-full w-full"
+          viewBox={`0 0 980 ${canvasHeight}`}
+          aria-hidden="true"
+        >
+          <defs>
+            <marker
+              id="dependency-arrow"
+              markerWidth="7"
+              markerHeight="7"
+              refX="6"
+              refY="3.5"
+              orient="auto"
+            >
+              <path d="M0 0L7 3.5L0 7Z" className="graph-arrow" />
+            </marker>
+            <marker
+              id="shared-arrow"
+              markerWidth="7"
+              markerHeight="7"
+              refX="6"
+              refY="3.5"
+              orient="auto"
+            >
+              <path d="M0 0L7 3.5L0 7Z" className="graph-arrow-shared" />
+            </marker>
+          </defs>
+
+          {derived.flagEntryPairs.map((pair, index) => {
+            const yMid = 94 + index * 112;
+            const orchestratorMid = orchestratorY + 24;
+            return (
+              <g key={`${pair.flag.id}:${pair.fn.id}`}>
+                {/* Flag -> Entry function */}
+                <path
+                  d={`M192 ${yMid} C275 ${yMid} 295 ${yMid} 375 ${yMid}`}
+                  className="graph-edge"
+                  markerEnd="url(#dependency-arrow)"
+                />
+                {/* Orchestrator -> Entry function */}
+                {derived.primaryOrchestrator && orchestratorCallees.has(pair.fn.id) ? (
+                  <path
+                    d={`M760 ${orchestratorMid} C665 ${orchestratorMid} 640 ${yMid} 555 ${yMid}`}
+                    className="graph-edge graph-edge-call"
+                    markerEnd="url(#dependency-arrow)"
+                  />
+                ) : null}
+              </g>
+            );
+          })}
+
+          {primaryShared
+            ? sharedConnectedFnIndices.map((idx) => {
+                const fnMid = 94 + idx * 112;
+                const sharedMid = sharedY + 24;
+                return (
+                  <path
+                    key={`shared-link-${idx}`}
+                    d={`M555 ${fnMid} C610 ${fnMid} 620 ${sharedMid} 668 ${sharedMid}`}
+                    className="graph-edge graph-edge-shared"
+                    markerEnd="url(#shared-arrow)"
+                  />
+                );
+              })
+            : null}
+        </svg>
+
+        <div className="absolute left-2 top-6 text-[9px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+          Feature flags
+        </div>
+        <div className="absolute left-[38%] top-6 text-[9px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+          Entry functions
+        </div>
+        <div className="absolute left-[68%] top-6 text-[9px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+          Shared state
+        </div>
+        <div className="absolute left-[78%] top-6 text-[9px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+          Orchestrator
+        </div>
+
+        {derived.flagEntryPairs.map((pair, index) => {
+          const y = 70 + index * 112;
+          return (
+            <div key={pair.flag.id}>
+              <GraphNodeButton
+                id={pair.flag.id}
+                label={pair.flag.label}
+                kind="flag"
+                selected={selectedId === pair.flag.id}
+                onSelect={onSelect}
+                className="left-2"
+                style={{ top: y, width: 184 }}
+              />
+              <GraphNodeButton
+                id={pair.fn.id}
+                label={`${pair.fn.label}()`}
+                kind="function"
+                selected={selectedId === pair.fn.id}
+                onSelect={onSelect}
+                className="left-[38%]"
+                style={{ top: y, width: 180 }}
+              />
+            </div>
+          );
+        })}
+
+        {primaryShared ? (
+          <GraphNodeButton
+            id={`shared:${primaryShared.name}`}
+            label={primaryShared.name}
+            kind="shared"
+            selected={selectedId === `shared:${primaryShared.name}`}
+            onSelect={onSelect}
+            className="left-[68%]"
+            style={{ top: sharedY, width: 140 }}
+          />
+        ) : null}
+
+        {derived.primaryOrchestrator ? (
+          <GraphNodeButton
+            id={derived.primaryOrchestrator.id}
+            label={`${derived.primaryOrchestrator.label}()`}
+            kind="call"
+            selected={selectedId === derived.primaryOrchestrator.id}
+            onSelect={onSelect}
+            className="left-[78%]"
+            style={{ top: orchestratorY, width: 180 }}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function GraphNodeButton({
   id,
   label,
   kind,
@@ -177,7 +744,12 @@ function GraphNode({
   className: string;
   style: React.CSSProperties;
 }) {
-  const emphasis = kind === "shared" ? "border-warning/50 bg-warning/10 text-foreground" : kind === "flag" ? "border-primary/35 text-foreground" : "border-border text-muted-foreground";
+  const emphasis =
+    kind === "shared"
+      ? "border-warning/50 bg-warning/10 text-foreground"
+      : kind === "flag"
+        ? "border-primary/35 text-foreground"
+        : "border-border text-muted-foreground";
   return (
     <Button
       type="button"
@@ -188,7 +760,11 @@ function GraphNode({
       aria-pressed={selected}
       title={label}
     >
-      {kind === "shared" ? <span className="mr-1.5 size-1.5 shrink-0 rounded-full bg-warning" /> : kind === "flag" ? <span className="mr-1.5 size-1.5 shrink-0 rounded-full bg-primary" /> : null}
+      {kind === "shared" ? (
+        <span className="mr-1.5 size-1.5 shrink-0 rounded-full bg-warning" />
+      ) : kind === "flag" ? (
+        <span className="mr-1.5 size-1.5 shrink-0 rounded-full bg-primary" />
+      ) : null}
       {label}
     </Button>
   );

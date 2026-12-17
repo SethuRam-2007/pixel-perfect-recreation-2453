@@ -1,17 +1,30 @@
+import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, CircleDashed, Lightbulb } from "lucide-react";
+import { ArrowRight, Lightbulb, Loader2, Play } from "lucide-react";
 
 import { AppShell } from "@/components/flaglens/app-shell";
-import { PageHeading, Panel, SectionHeading } from "@/components/flaglens/visuals";
+import { EmptyPanel, ErrorPanel, LoadingPanel } from "@/components/flaglens/state-panels";
+import { PageHeading, Panel, SectionHeading, StatusPill } from "@/components/flaglens/visuals";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useAnalyzeMutation, useExplanationsQuery } from "@/hooks/use-flaglens";
+import type { ExplanationItem } from "@/lib/flaglens-types";
 
 export const Route = createFileRoute("/explain")({
   head: () => ({
     meta: [
       { title: "Explanation · FlagLens" },
-      { name: "description", content: "Review explanation-stage availability after risk analysis and verification." },
+      {
+        name: "description",
+        content:
+          "Read human-readable explanations and evidence highlights from GET /explanations.",
+      },
       { property: "og:title", content: "Explanation · FlagLens" },
-      { property: "og:description", content: "Review explanation-stage availability after risk analysis and verification." },
+      {
+        property: "og:description",
+        content:
+          "Read human-readable explanations and evidence highlights from GET /explanations.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -19,14 +32,185 @@ export const Route = createFileRoute("/explain")({
   component: ExplanationPage,
 });
 
+function toPillStatus(item: ExplanationItem) {
+  if (item.risk_level === "HIGH") return "High risk" as const;
+  if (item.risk_level === "MEDIUM") return "Potential risk" as const;
+  return "Safe" as const;
+}
+
 function ExplanationPage() {
+  const explanationsQuery = useExplanationsQuery();
+  const analyzeMutation = useAnalyzeMutation();
+  const [selectedPairId, setSelectedPairId] = useState<string | null>(null);
+
+  const report = explanationsQuery.data;
+  const items = report?.explanations ?? [];
+  const selected = items.find((item) => item.pair_id === selectedPairId) ?? items[0] ?? null;
+
   return (
     <AppShell>
-      <PageHeading eyebrow="Pending stage / explanation" title="Analysis explanation" description="This view will explain evidence produced by the risk engine and verification run." />
-      <Panel className="mb-4 p-5 sm:p-6">
-        <div className="flex items-start gap-3"><span className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-muted text-muted-foreground"><CircleDashed className="size-5" /></span><div><h2 className="text-sm font-semibold text-foreground">No risk explanations available yet</h2><p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">The shared-variable findings are visible in dependency analysis. Risk evidence and verification results have not been generated.</p></div></div>
-      </Panel>
-      <Panel className="p-5 sm:p-6"><SectionHeading title="Explanation evidence" detail="Evidence, confidence, and recommended actions will appear here" action={<Lightbulb className="size-4 text-muted-foreground" />} /><p className="text-xs leading-5 text-muted-foreground">No evidence has been produced for an explanation.</p><Button asChild variant="ghost" size="sm" className="mt-3 -ml-3 text-primary"><Link to="/pipeline">View analysis pipeline <ArrowRight /></Link></Button></Panel>
+      <PageHeading
+        eyebrow="Stage 6 / explainability"
+        title="Analysis explanation"
+        description="Human-readable root-cause explanations combining static risk evidence and runtime verification results from GET /explanations."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => analyzeMutation.mutate(undefined)}
+              disabled={analyzeMutation.isPending}
+            >
+              {analyzeMutation.isPending ? <Loader2 className="animate-spin" /> : <Play />}
+              Refresh Analysis
+            </Button>
+            <Button asChild size="sm" variant="outline">
+              <Link to="/pipeline">
+                View Pipeline <ArrowRight />
+              </Link>
+            </Button>
+          </div>
+        }
+      />
+
+      {explanationsQuery.isLoading ? (
+        <LoadingPanel title="Loading risk explanations from GET /explanations..." rows={5} />
+      ) : explanationsQuery.isError ? (
+        <ErrorPanel
+          title="Unable to load explanations"
+          error={explanationsQuery.error}
+          onRetry={() => void explanationsQuery.refetch()}
+          isRetrying={explanationsQuery.isFetching}
+        />
+      ) : !report || items.length === 0 ? (
+        <EmptyPanel
+          title="No risk explanations available yet"
+          description="Run project analysis (POST /analyze) and verification tests (POST /run-tests) to generate human-readable explanations."
+          action={
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => analyzeMutation.mutate(undefined)}
+              disabled={analyzeMutation.isPending}
+            >
+              <Play />
+              Analyze Project
+            </Button>
+          }
+        />
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-[minmax(280px,0.85fr)_minmax(0,1.35fr)]">
+          <Panel className="overflow-hidden">
+            <div className="border-b border-border p-4 sm:p-5">
+              <SectionHeading
+                title="Explained pairs"
+                detail={`${report.total_explanations} pairs · ${report.source_results ? "Verified with runtime results" : "Static risk analysis only"}`}
+              />
+            </div>
+            <div className="divide-y divide-border">
+              {items.map((item) => {
+                const isSelected = selected?.pair_id === item.pair_id;
+                return (
+                  <button
+                    key={item.pair_id}
+                    type="button"
+                    onClick={() => setSelectedPairId(item.pair_id)}
+                    className={`w-full space-y-2 p-4 text-left transition-colors hover:bg-accent/40 sm:px-5 ${
+                      isSelected ? "bg-primary/10" : ""
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <code className="font-mono text-xs font-semibold text-foreground">
+                        {item.flags.join(" + ")}
+                      </code>
+                      <StatusPill status={toPillStatus(item)} />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-muted-foreground">
+                      <span>Score {item.risk_score}/100</span>
+                      <span>·</span>
+                      <span
+                        className={
+                          item.verification_status === "CONFIRMED_FAILURE"
+                            ? "font-semibold text-danger"
+                            : "text-muted-foreground"
+                        }
+                      >
+                        {item.verification_status}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </Panel>
+
+          {selected ? (
+            <Panel className="p-5 sm:p-6">
+              <SectionHeading
+                title={selected.flags.join(" + ")}
+                detail={`Score ${selected.risk_score}/100 · Verification: ${selected.verification_status}${selected.test_status ? ` (App ${selected.test_status})` : ""}`}
+                action={<Lightbulb className="size-4 text-primary" />}
+              />
+
+              {selected.exception ? (
+                <div className="mb-4 border border-danger/35 bg-danger/5 px-4 py-3 font-mono text-xs text-danger">
+                  Confirmed Exception: {selected.exception.type}: {selected.exception.message}
+                </div>
+              ) : null}
+
+              <div className="mb-5 space-y-3 whitespace-pre-line text-xs leading-6 text-foreground">
+                {selected.explanation}
+              </div>
+
+              <div className="mb-5 grid gap-3 sm:grid-cols-3">
+                <div className="border border-border bg-background p-3">
+                  <p className="text-[10px] text-muted-foreground">Shared symbols</p>
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {selected.shared_symbols.length > 0 ? (
+                      selected.shared_symbols.map((sym) => (
+                        <Badge key={sym} variant="outline" className="font-mono text-[10px]">
+                          {sym}
+                        </Badge>
+                      ))
+                    ) : (
+                      <span className="text-[11px] text-muted-foreground">None</span>
+                    )}
+                  </div>
+                </div>
+                <div className="border border-border bg-background p-3">
+                  <p className="text-[10px] text-muted-foreground">Affected modules</p>
+                  <p className="mt-1.5 font-mono text-[11px] text-foreground">
+                    {selected.affected_modules.join(", ")}
+                  </p>
+                </div>
+                <div className="border border-border bg-background p-3">
+                  <p className="text-[10px] text-muted-foreground">Affected functions</p>
+                  <p className="mt-1.5 font-mono text-[11px] text-foreground">
+                    {selected.affected_functions.map((fn) => `${fn}()`).join(", ")}
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+                  Evidence highlights
+                </p>
+                <ul className="space-y-2">
+                  {selected.evidence_highlights.map((highlight, idx) => (
+                    <li
+                      key={idx}
+                      className="border border-border bg-background px-3 py-2.5 font-mono text-[11px] leading-5 text-muted-foreground"
+                    >
+                      {highlight}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </Panel>
+          ) : null}
+        </div>
+      )}
     </AppShell>
   );
 }
