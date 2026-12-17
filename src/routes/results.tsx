@@ -6,11 +6,13 @@ import {
   CheckCircle2,
   Loader2,
   Play,
+  ShieldOff,
   Sparkles,
   Terminal,
 } from "lucide-react";
 
 import { AppShell } from "@/components/flaglens/app-shell";
+import { useProjectContext } from "@/components/flaglens/project-context";
 import { EmptyPanel, ErrorPanel, LoadingPanel } from "@/components/flaglens/state-panels";
 import {
   MetricTile,
@@ -24,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import {
   useGenerateTestsMutation,
   useResultsQuery,
+  useRisksQuery,
   useRunTestsMutation,
 } from "@/hooks/use-flaglens";
 import { ApiError } from "@/lib/flaglens-api";
@@ -36,13 +39,13 @@ export const Route = createFileRoute("/results")({
       {
         name: "description",
         content:
-          "Execute generated tests via POST /run-tests and inspect live verification results from GET /results.",
+          "Inspect runtime verification results for the sample application or static-only verification status for uploaded projects.",
       },
       { property: "og:title", content: "Verification · FlagLens" },
       {
         property: "og:description",
         content:
-          "Execute generated tests via POST /run-tests and inspect live verification results from GET /results.",
+          "Inspect runtime verification results for the sample application or static-only verification status for uploaded projects.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -67,13 +70,70 @@ function formatVerificationLabel(status: VerificationResultItem["verification_st
 }
 
 function VerificationResultsPage() {
+  const { selectedProjectId, selectedProject, isUploadedProject } = useProjectContext();
   const resultsQuery = useResultsQuery();
+  const risksQuery = useRisksQuery();
   const runTestsMutation = useRunTestsMutation();
   const generateTestsMutation = useGenerateTestsMutation();
   const [selectedTestName, setSelectedTestName] = useState<string | null>(null);
 
   const report = resultsQuery.data;
+
+  if (isUploadedProject) {
+    const staticStatus =
+      report?.static_analysis_status ??
+      selectedProject?.static_analysis_status ??
+      (risksQuery.data ? "Completed" : "Pending");
+    return (
+      <AppShell>
+        <PageHeading
+          eyebrow={`Stage 5 / verification · ${selectedProject?.project_name ?? selectedProjectId}`}
+          title="Verification"
+          description="Uploaded projects are evaluated via static AST and dependency analysis only; runtime verification is not executed."
+          actions={
+            <Button asChild variant="outline" size="sm">
+              <Link to="/explain">
+                View Explanations <ArrowRight />
+              </Link>
+            </Button>
+          }
+        />
+
+        {resultsQuery.isLoading ? (
+          <LoadingPanel title="Checking verification status..." rows={3} />
+        ) : (
+          <Panel className="border-primary/30 bg-primary/5 p-5 sm:p-6">
+            <div className="flex items-start gap-3">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-primary/15 text-primary">
+                <ShieldOff className="size-5" aria-hidden="true" />
+              </span>
+              <div className="space-y-2">
+                <h2 className="text-sm font-semibold text-foreground">
+                  Runtime Verification: Not Executed
+                </h2>
+                <div className="flex flex-wrap gap-3 font-mono text-xs">
+                  <span className={staticStatus === "Completed" ? "text-success" : "text-warning"}>
+                    Static Analysis: {staticStatus}
+                  </span>
+                  <span className="text-muted-foreground">·</span>
+                  <span className="text-warning">
+                    Runtime Verification: {report?.runtime_verification_status ?? "Not Executed"}
+                  </span>
+                </div>
+                <p className="max-w-2xl text-xs leading-5 text-muted-foreground">
+                  {report?.reason ??
+                    "Uploaded Python code is never imported or executed. Runtime verification requires a trusted execution environment and application-specific test configuration."}
+                </p>
+              </div>
+            </div>
+          </Panel>
+        )}
+      </AppShell>
+    );
+  }
+
   const results = report?.results ?? [];
+  const summary = report?.summary;
 
   const defaultSelected =
     results.find((item) => item.verification_status === "CONFIRMED_FAILURE") ?? results[0] ?? null;
@@ -98,7 +158,7 @@ function VerificationResultsPage() {
   return (
     <AppShell>
       <PageHeading
-        eyebrow="Stage 5 / verification"
+        eyebrow="Stage 5 / verification · Sample E-Commerce App"
         title="Verification"
         description="Execute generated pytest suites via POST /run-tests and inspect observed application failures versus pytest assertion results from GET /results."
         actions={
@@ -154,7 +214,7 @@ function VerificationResultsPage() {
           onRetry={() => void resultsQuery.refetch()}
           isRetrying={resultsQuery.isFetching}
         />
-      ) : !report || results.length === 0 ? (
+      ) : !report || !summary || results.length === 0 ? (
         <EmptyPanel
           tone="warning"
           title="Verification Not Run Yet"
@@ -181,31 +241,31 @@ function VerificationResultsPage() {
           <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
             <MetricTile
               label="Total tests executed"
-              value={report.summary.total}
-              detail={`Executed ${report.executed_at}`}
+              value={summary.total}
+              detail={`Executed ${report.executed_at ?? ""}`}
               icon={Terminal}
               tone="primary"
             />
             <MetricTile
               label="Baseline tests passed"
-              value={report.summary.passed}
+              value={summary.passed}
               detail="Application succeeded cleanly"
               icon={CheckCircle2}
               tone="success"
             />
             <MetricTile
               label="Application failures"
-              value={report.summary.failed}
+              value={summary.failed}
               detail="Runtime exception reproduced"
               icon={AlertTriangle}
-              tone={report.summary.failed > 0 ? "danger" : "success"}
+              tone={summary.failed > 0 ? "danger" : "success"}
             />
             <MetricTile
               label="Confirmed interaction failures"
-              value={report.summary.confirmed_failures}
+              value={summary.confirmed_failures}
               detail="Predicted risk confirmed at runtime"
               icon={AlertTriangle}
-              tone={report.summary.confirmed_failures > 0 ? "danger" : "success"}
+              tone={summary.confirmed_failures > 0 ? "danger" : "success"}
             />
           </div>
 

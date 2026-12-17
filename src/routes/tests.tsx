@@ -1,7 +1,8 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, BookOpenCheck, FileCode2, Loader2, Play, Sparkles } from "lucide-react";
+import { ArrowRight, BookOpenCheck, FileCode2, Loader2, Play, ShieldOff, Sparkles } from "lucide-react";
 
 import { AppShell } from "@/components/flaglens/app-shell";
+import { useProjectContext } from "@/components/flaglens/project-context";
 import { EmptyPanel, ErrorPanel, LoadingPanel } from "@/components/flaglens/state-panels";
 import { MetricTile, PageHeading, Panel, SectionHeading, StatusPill } from "@/components/flaglens/visuals";
 import { Badge } from "@/components/ui/badge";
@@ -20,12 +21,12 @@ export const Route = createFileRoute("/tests")({
       { title: "Test generation · FlagLens" },
       {
         name: "description",
-        content: "Generate targeted interaction and baseline pytest suites via POST /generate-tests.",
+        content: "Generate targeted interaction and baseline pytest suites for the trusted sample app.",
       },
       { property: "og:title", content: "Test generation · FlagLens" },
       {
         property: "og:description",
-        content: "Generate targeted interaction and baseline pytest suites via POST /generate-tests.",
+        content: "Generate targeted interaction and baseline pytest suites for the trusted sample app.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -36,6 +37,7 @@ export const Route = createFileRoute("/tests")({
 
 function TestGenerationPage() {
   const navigate = useNavigate();
+  const { selectedProjectId, selectedProject, isUploadedProject } = useProjectContext();
   const risksQuery = useRisksQuery();
   const generatedTestsQuery = useGeneratedTestsQuery();
   const resultsQuery = useResultsQuery();
@@ -46,6 +48,7 @@ function TestGenerationPage() {
   const risks = risksQuery.data;
 
   const handleRunTests = () => {
+    if (isUploadedProject) return;
     runTestsMutation.mutate(undefined, {
       onSuccess: () => {
         void navigate({ to: "/results" });
@@ -53,10 +56,70 @@ function TestGenerationPage() {
     });
   };
 
+  if (isUploadedProject) {
+    const staticDone =
+      selectedProject?.static_analysis_status === "Completed" || Boolean(risks);
+    return (
+      <AppShell>
+        <PageHeading
+          eyebrow={`Stage 4 / test generation · ${selectedProject?.project_name ?? selectedProjectId}`}
+          title="Test generation"
+          description="Runtime test generation and execution are restricted to the trusted bundled sample application."
+          actions={
+            <Button asChild size="sm" variant="outline">
+              <Link to="/explain">
+                View Static Explanations <ArrowRight />
+              </Link>
+            </Button>
+          }
+        />
+
+        <Panel className="mb-4 border-primary/30 bg-primary/5 p-5 sm:p-6">
+          <div className="flex items-start gap-3">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-primary/15 text-primary">
+              <ShieldOff className="size-5" aria-hidden="true" />
+            </span>
+            <div className="space-y-2">
+              <h2 className="text-sm font-semibold text-foreground">
+                Runtime Testing Unavailable in Static-Analysis Mode
+              </h2>
+              <div className="flex flex-wrap gap-3 font-mono text-xs">
+                <span className="text-success">
+                  Static Analysis: {staticDone ? "Completed" : "Pending"}
+                </span>
+                <span className="text-muted-foreground">·</span>
+                <span className="text-warning">Runtime Verification: Not Executed</span>
+              </div>
+              <p className="max-w-2xl text-xs leading-5 text-muted-foreground">
+                Uploaded Python projects are never imported or executed. FlagLens does not fabricate
+                runtime entry points, test fixtures, or execution outcomes for uploaded projects.
+                Runtime verification requires a trusted execution environment and
+                application-specific test configuration.
+              </p>
+            </div>
+          </div>
+        </Panel>
+
+        <div className="flex flex-wrap gap-2">
+          <Button asChild size="sm" variant="outline">
+            <Link to="/risks">
+              Inspect Static Risk Evidence <ArrowRight />
+            </Link>
+          </Button>
+          <Button asChild size="sm" variant="outline">
+            <Link to="/results">
+              View Verification Status <ArrowRight />
+            </Link>
+          </Button>
+        </div>
+      </AppShell>
+    );
+  }
+
   return (
     <AppShell>
       <PageHeading
-        eyebrow="Stage 4 / test generation"
+        eyebrow="Stage 4 / test generation · Sample E-Commerce App"
         title="Test generation"
         description="Generate targeted pytest suites for high-risk interaction pairs and baseline single-flag coverage via POST /generate-tests."
         actions={
@@ -83,7 +146,7 @@ function TestGenerationPage() {
               size="sm"
               variant="outline"
               onClick={handleRunTests}
-              disabled={runTestsMutation.isPending || (!generated && !resultsQuery.data)}
+              disabled={runTestsMutation.isPending || (!generated && !resultsQuery.data?.summary)}
             >
               {runTestsMutation.isPending ? <Loader2 className="animate-spin" /> : <Play />}
               {runTestsMutation.isPending ? "Executing..." : "Execute Tests"}
@@ -135,7 +198,7 @@ function TestGenerationPage() {
                 <Sparkles />
                 Generate Tests
               </Button>
-              {resultsQuery.data ? (
+              {resultsQuery.data?.summary ? (
                 <Button asChild size="sm" variant="outline">
                   <Link to="/results">
                     View Last Results <ArrowRight />
@@ -256,7 +319,12 @@ function TestGenerationPage() {
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 text-[11px] text-muted-foreground">
             <span>{generated.total_tests} generated pytest files ready for execution</span>
-            <Button type="button" size="sm" onClick={handleRunTests} disabled={runTestsMutation.isPending}>
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleRunTests}
+              disabled={runTestsMutation.isPending}
+            >
               {runTestsMutation.isPending ? <Loader2 className="animate-spin" /> : <Play />}
               Execute Tests & View Verification <ArrowRight />
             </Button>

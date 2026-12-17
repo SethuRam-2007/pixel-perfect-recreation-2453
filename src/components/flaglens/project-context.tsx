@@ -1,0 +1,99 @@
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+
+import { flaglensApi, SAMPLE_PROJECT_ID } from "@/lib/flaglens-api";
+import type { ProjectSummary, ProjectsListResponse } from "@/lib/flaglens-types";
+
+const STORAGE_KEY = "flaglens.selectedProjectId";
+
+interface ProjectContextValue {
+  selectedProjectId: string;
+  setSelectedProjectId: (projectId: string) => void;
+  projects: ProjectSummary[];
+  selectedProject: ProjectSummary | null;
+  isSampleProject: boolean;
+  isUploadedProject: boolean;
+  isLoadingProjects: boolean;
+  refetchProjects: () => void;
+}
+
+const ProjectContext = createContext<ProjectContextValue | null>(null);
+
+export const projectsQueryKey = ["flaglens", "projects"] as const;
+
+export function ProjectProvider({ children }: { children: ReactNode }) {
+  const [selectedProjectId, setSelectedProjectIdState] = useState<string>(SAMPLE_PROJECT_ID);
+
+  useEffect(() => {
+    try {
+      const saved = window.sessionStorage.getItem(STORAGE_KEY);
+      if (saved && saved.trim().length > 0) {
+        setSelectedProjectIdState(saved);
+      }
+    } catch {
+      // Ignore storage errors in restricted environments.
+    }
+  }, []);
+
+  const projectsQuery = useQuery<ProjectsListResponse>({
+    queryKey: projectsQueryKey,
+    queryFn: flaglensApi.listProjects,
+    retry: false,
+    staleTime: 10_000,
+  });
+
+  const projects = useMemo(() => projectsQuery.data?.projects ?? [], [projectsQuery.data]);
+
+  useEffect(() => {
+    if (!projectsQuery.data || projectsQuery.isFetching) return;
+    const exists = projects.some((p) => p.project_id === selectedProjectId);
+    if (!exists) {
+      setSelectedProjectIdState(SAMPLE_PROJECT_ID);
+      try {
+        window.sessionStorage.setItem(STORAGE_KEY, SAMPLE_PROJECT_ID);
+      } catch {
+        // Ignore storage errors.
+      }
+    }
+  }, [projectsQuery.data, projectsQuery.isFetching, projects, selectedProjectId]);
+
+  const setSelectedProjectId = (projectId: string) => {
+    const nextId = projectId || SAMPLE_PROJECT_ID;
+    setSelectedProjectIdState(nextId);
+    try {
+      window.sessionStorage.setItem(STORAGE_KEY, nextId);
+    } catch {
+      // Ignore storage errors.
+    }
+  };
+
+  const selectedProject = useMemo(
+    () => projects.find((item) => item.project_id === selectedProjectId) ?? null,
+    [projects, selectedProjectId],
+  );
+
+  const isUploadedProject = selectedProjectId !== SAMPLE_PROJECT_ID;
+
+  const value: ProjectContextValue = {
+    selectedProjectId,
+    setSelectedProjectId,
+    projects,
+    selectedProject,
+    isSampleProject: !isUploadedProject,
+    isUploadedProject,
+    isLoadingProjects: projectsQuery.isLoading,
+    refetchProjects: () => {
+      void projectsQuery.refetch();
+    },
+  };
+
+  return <ProjectContext.Provider value={value}>{children}</ProjectContext.Provider>;
+}
+
+export function useProjectContext(): ProjectContextValue {
+  const ctx = useContext(ProjectContext);
+  if (!ctx) {
+    throw new Error("useProjectContext must be used inside ProjectProvider.");
+  }
+  return ctx;
+}

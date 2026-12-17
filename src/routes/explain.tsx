@@ -3,6 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, Lightbulb, Loader2, Play } from "lucide-react";
 
 import { AppShell } from "@/components/flaglens/app-shell";
+import { useProjectContext } from "@/components/flaglens/project-context";
 import { EmptyPanel, ErrorPanel, LoadingPanel } from "@/components/flaglens/state-panels";
 import { PageHeading, Panel, SectionHeading, StatusPill } from "@/components/flaglens/visuals";
 import { Badge } from "@/components/ui/badge";
@@ -39,6 +40,7 @@ function toPillStatus(item: ExplanationItem) {
 }
 
 function ExplanationPage() {
+  const { selectedProjectId, selectedProject, isUploadedProject } = useProjectContext();
   const explanationsQuery = useExplanationsQuery();
   const analyzeMutation = useAnalyzeMutation();
   const [selectedPairId, setSelectedPairId] = useState<string | null>(null);
@@ -50,20 +52,24 @@ function ExplanationPage() {
   return (
     <AppShell>
       <PageHeading
-        eyebrow="Stage 6 / explainability"
+        eyebrow={`Stage 6 / explainability · ${selectedProject?.project_name ?? selectedProjectId}`}
         title="Analysis explanation"
-        description="Human-readable root-cause explanations combining static risk evidence and runtime verification results from GET /explanations."
+        description={
+          isUploadedProject
+            ? "Human-readable root-cause explanations grounded strictly in static AST and dependency evidence (runtime verification not executed)."
+            : "Human-readable root-cause explanations combining static risk evidence and runtime verification results from GET /explanations."
+        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => analyzeMutation.mutate(undefined)}
+              onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
               disabled={analyzeMutation.isPending}
             >
               {analyzeMutation.isPending ? <Loader2 className="animate-spin" /> : <Play />}
-              Refresh Analysis
+              Analyze Project
             </Button>
             <Button asChild size="sm" variant="outline">
               <Link to="/pipeline">
@@ -83,15 +89,15 @@ function ExplanationPage() {
           onRetry={() => void explanationsQuery.refetch()}
           isRetrying={explanationsQuery.isFetching}
         />
-      ) : !report || items.length === 0 ? (
+      ) : !report ? (
         <EmptyPanel
           title="No risk explanations available yet"
-          description="Run project analysis (POST /analyze) and verification tests (POST /run-tests) to generate human-readable explanations."
+          description="Run Analyze Project to generate static risk evidence and human-readable explanations for the selected project."
           action={
             <Button
               type="button"
               size="sm"
-              onClick={() => analyzeMutation.mutate(undefined)}
+              onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
               disabled={analyzeMutation.isPending}
             >
               <Play />
@@ -99,13 +105,19 @@ function ExplanationPage() {
             </Button>
           }
         />
+      ) : items.length === 0 ? (
+        <EmptyPanel
+          tone="warning"
+          title="No pairwise flag explanations to display"
+          description="This project has fewer than two discovered feature flags, so no pairwise interactions were evaluated."
+        />
       ) : (
         <div className="grid gap-4 lg:grid-cols-[minmax(280px,0.85fr)_minmax(0,1.35fr)]">
           <Panel className="overflow-hidden">
             <div className="border-b border-border p-4 sm:p-5">
               <SectionHeading
                 title="Explained pairs"
-                detail={`${report.total_explanations} pairs · ${report.source_results ? "Verified with runtime results" : "Static risk analysis only"}`}
+                detail={`${report.total_explanations} pairs · ${report.source_results ? "Verified with runtime results" : "Static analysis evidence only"}`}
               />
             </div>
             <div className="divide-y divide-border">
@@ -181,13 +193,13 @@ function ExplanationPage() {
                 <div className="border border-border bg-background p-3">
                   <p className="text-[10px] text-muted-foreground">Affected modules</p>
                   <p className="mt-1.5 font-mono text-[11px] text-foreground">
-                    {selected.affected_modules.join(", ")}
+                    {selected.affected_modules.join(", ") || "None"}
                   </p>
                 </div>
                 <div className="border border-border bg-background p-3">
                   <p className="text-[10px] text-muted-foreground">Affected functions</p>
                   <p className="mt-1.5 font-mono text-[11px] text-foreground">
-                    {selected.affected_functions.map((fn) => `${fn}()`).join(", ")}
+                    {selected.affected_functions.map((fn) => `${fn}()`).join(", ") || "None"}
                   </p>
                 </div>
               </div>
@@ -196,16 +208,22 @@ function ExplanationPage() {
                 <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
                   Evidence highlights
                 </p>
-                <ul className="space-y-2">
-                  {selected.evidence_highlights.map((highlight, idx) => (
-                    <li
-                      key={idx}
-                      className="border border-border bg-background px-3 py-2.5 font-mono text-[11px] leading-5 text-muted-foreground"
-                    >
-                      {highlight}
-                    </li>
-                  ))}
-                </ul>
+                {selected.evidence_highlights.length > 0 ? (
+                  <ul className="space-y-2">
+                    {selected.evidence_highlights.map((highlight, idx) => (
+                      <li
+                        key={idx}
+                        className="border border-border bg-background px-3 py-2.5 font-mono text-[11px] leading-5 text-muted-foreground"
+                      >
+                        {highlight}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    No conflicting static evidence signals were recorded for this pair.
+                  </p>
+                )}
               </div>
             </Panel>
           ) : null}

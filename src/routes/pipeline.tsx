@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Loader2, Play } from "lucide-react";
+import { Loader2, Play, ShieldOff } from "lucide-react";
 
 import { AppShell } from "@/components/flaglens/app-shell";
+import { useProjectContext } from "@/components/flaglens/project-context";
 import { ErrorPanel } from "@/components/flaglens/state-panels";
 import { PageHeading, Panel } from "@/components/flaglens/visuals";
 import { WorkflowVisualization } from "@/components/flaglens/workflow-visualization";
@@ -33,6 +34,7 @@ export const Route = createFileRoute("/pipeline")({
 });
 
 function AnalysisPipelinePage() {
+  const { selectedProjectId, selectedProject, isUploadedProject } = useProjectContext();
   const analyzeMutation = useAnalyzeMutation();
   const generateTestsMutation = useGenerateTestsMutation();
   const runTestsMutation = useRunTestsMutation();
@@ -43,40 +45,53 @@ function AnalysisPipelinePage() {
   return (
     <AppShell>
       <PageHeading
-        eyebrow="System architecture / source analysis"
+        eyebrow={`System architecture / source analysis · ${selectedProject?.project_name ?? selectedProjectId}`}
         title="Analysis Pipeline"
-        description="Execute and inspect each stage of the FlagLens pipeline from source discovery through verification and explainability."
+        description={
+          isUploadedProject
+            ? "Uploaded projects execute static AST discovery, dependency graphing, risk scoring, and explanation generation without running untrusted code."
+            : "Execute and inspect each stage of the FlagLens pipeline from source discovery through verification and explainability."
+        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
               size="sm"
-              onClick={() => analyzeMutation.mutate(undefined)}
+              onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
               disabled={analyzeMutation.isPending}
             >
               {analyzeMutation.isPending ? <Loader2 className="animate-spin" /> : <Play />}
               Analyze Project
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => generateTestsMutation.mutate()}
-              disabled={generateTestsMutation.isPending}
-            >
-              {generateTestsMutation.isPending ? <Loader2 className="animate-spin" /> : null}
-              Generate Tests
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => runTestsMutation.mutate()}
-              disabled={runTestsMutation.isPending}
-            >
-              {runTestsMutation.isPending ? <Loader2 className="animate-spin" /> : null}
-              Execute Tests
-            </Button>
+            {!isUploadedProject ? (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => generateTestsMutation.mutate()}
+                  disabled={generateTestsMutation.isPending}
+                >
+                  {generateTestsMutation.isPending ? <Loader2 className="animate-spin" /> : null}
+                  Generate Tests
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => runTestsMutation.mutate()}
+                  disabled={runTestsMutation.isPending}
+                >
+                  {runTestsMutation.isPending ? <Loader2 className="animate-spin" /> : null}
+                  Execute Tests
+                </Button>
+              </>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-muted/40 px-2.5 py-1.5 font-mono text-[10px] text-muted-foreground">
+                <ShieldOff className="size-3.5" aria-hidden="true" />
+                Runtime execution disabled for uploads
+              </span>
+            )}
           </div>
         }
       />
@@ -87,7 +102,7 @@ function AnalysisPipelinePage() {
         </div>
       ) : null}
 
-      {runTestsMutation.isSuccess ? (
+      {runTestsMutation.isSuccess && runTestsMutation.data.summary ? (
         <Panel className="mb-4 border-success/30 bg-success/5 px-4 py-3 text-xs text-foreground">
           Executed {runTestsMutation.data.summary.total} tests:{" "}
           {runTestsMutation.data.summary.passed} baseline pass,{" "}

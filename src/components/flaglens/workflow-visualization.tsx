@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowDown, ArrowRight, Check, Circle } from "lucide-react";
+import { ArrowDown, ArrowRight, Check, Circle, ShieldOff } from "lucide-react";
 
+import { useProjectContext } from "@/components/flaglens/project-context";
 import { Panel, SectionHeading } from "@/components/flaglens/visuals";
 import {
   useAnalysisSummaryQuery,
@@ -16,12 +17,13 @@ interface StageItem {
   id: string;
   label: string;
   detail: string;
-  status: "complete" | "pending";
+  status: "complete" | "pending" | "disabled";
   to: "/" | "/flags" | "/graph" | "/risks" | "/tests" | "/results" | "/explain";
 }
 
 export function WorkflowVisualization({ variant }: { variant: "dashboard" | "architecture" }) {
   const compact = variant === "dashboard";
+  const { isUploadedProject, selectedProject } = useProjectContext();
   const analysisQuery = useAnalysisSummaryQuery();
   const flagsQuery = useFlagsQuery();
   const graphQuery = useGraphQuery();
@@ -46,7 +48,7 @@ export function WorkflowVisualization({ variant }: { variant: "dashboard" | "arc
       label: "Analyze Project",
       detail: analysisComplete
         ? `${flagsData?.total ?? analysisQuery.data?.flags_discovered ?? 0} flags · ${graphData?.nodes.length ?? analysisQuery.data?.graph.nodes ?? 0} nodes`
-        : "Run POST /analyze on sample app",
+        : "Run POST /analyze",
       status: analysisComplete ? "complete" : "pending",
       to: "/",
     },
@@ -54,14 +56,14 @@ export function WorkflowVisualization({ variant }: { variant: "dashboard" | "arc
       id: "discovery",
       label: "Feature Discovery",
       detail: flagsData ? `${flagsData.total} flags discovered` : "Awaiting /flags",
-      status: flagsData && flagsData.total > 0 ? "complete" : "pending",
+      status: flagsData ? "complete" : "pending",
       to: "/flags",
     },
     {
       id: "dependencies",
       label: "Dependency Graph",
       detail: graphData
-        ? `${graphData.nodes.length} nodes · ${graphData.edges.length} relationships`
+        ? `${graphData.nodes.length} nodes · ${graphData.edges.length} edges`
         : "Awaiting /graph",
       status: graphData && graphData.nodes.length > 0 ? "complete" : "pending",
       to: "/graph",
@@ -70,44 +72,56 @@ export function WorkflowVisualization({ variant }: { variant: "dashboard" | "arc
       id: "risks",
       label: "Risk Intelligence",
       detail: risksData
-        ? `${risksData.summary.high} high · ${risksData.summary.low} low risk`
+        ? `${risksData.summary.high} high · ${risksData.summary.medium} med · ${risksData.summary.low} low`
         : "Awaiting /risks",
-      status: risksData && risksData.risks.length > 0 ? "complete" : "pending",
+      status: risksData ? "complete" : "pending",
       to: "/risks",
     },
     {
       id: "tests",
       label: "Test Generation",
-      detail: generatedTestsData
-        ? `${generatedTestsData.total_tests} tests generated`
-        : resultsData
-          ? `${resultsData.summary.total} tests prepared`
-          : "Run POST /generate-tests",
-      status: generatedTestsData || resultsData ? "complete" : "pending",
+      detail: isUploadedProject
+        ? "Disabled in static-analysis mode"
+        : generatedTestsData
+          ? `${generatedTestsData.total_tests} tests generated`
+          : resultsData?.summary
+            ? `${resultsData.summary.total} tests prepared`
+            : "Run POST /generate-tests",
+      status: isUploadedProject
+        ? "disabled"
+        : generatedTestsData || resultsData?.summary
+          ? "complete"
+          : "pending",
       to: "/tests",
     },
     {
       id: "verification",
       label: "Verification",
-      detail: resultsData
-        ? `${resultsData.summary.passed} pass · ${resultsData.summary.confirmed_failures} confirmed fail`
-        : "Run POST /run-tests",
-      status: resultsData ? "complete" : "pending",
+      detail: isUploadedProject
+        ? "Not Executed (static only)"
+        : resultsData?.summary
+          ? `${resultsData.summary.passed} pass · ${resultsData.summary.confirmed_failures} confirmed fail`
+          : "Run POST /run-tests",
+      status: isUploadedProject
+        ? "disabled"
+        : resultsData?.summary
+          ? "complete"
+          : "pending",
       to: "/results",
     },
     {
       id: "explanation",
       label: "Explainability",
       detail: explanationsData
-        ? `${explanationsData.total_explanations} explanations ready`
+        ? `${explanationsData.total_explanations} explanation(s)`
         : "Awaiting /explanations",
-      status:
-        explanationsData && explanationsData.total_explanations > 0 ? "complete" : "pending",
+      status: explanationsData ? "complete" : "pending",
       to: "/explain",
     },
   ];
 
   const completedCount = stages.filter((stage) => stage.status === "complete").length;
+  const projectLabel = selectedProject?.project_name ?? "Active project";
 
   return (
     <Panel className="p-5 sm:p-6">
@@ -115,20 +129,27 @@ export function WorkflowVisualization({ variant }: { variant: "dashboard" | "arc
         title={compact ? "Analysis Pipeline" : "Workflow stages"}
         detail={
           compact
-            ? `${completedCount} of ${stages.length} stages active from live FastAPI backend`
-            : "Live stage status synced from the FlagLens FastAPI endpoints"
+            ? `${completedCount} of ${stages.length} stages active for ${projectLabel}`
+            : `Live stage status for ${projectLabel} synced from FastAPI`
         }
       />
-      <ol className={compact ? "grid gap-2 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7" : "mx-auto max-w-3xl"}>
+      <ol
+        className={
+          compact
+            ? "grid gap-2 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7"
+            : "mx-auto max-w-3xl"
+        }
+      >
         {stages.map((stage, index) => {
           const completed = stage.status === "complete";
-          const StageIcon = completed ? Check : Circle;
+          const disabled = stage.status === "disabled";
+          const StageIcon = completed ? Check : disabled ? ShieldOff : Circle;
 
           return (
             <li className={compact ? "min-w-0" : "flex flex-col items-center"} key={stage.id}>
               <Link
                 to={stage.to}
-                className={`flex min-w-0 items-center gap-3 border px-3 py-3 transition-colors hover:border-primary/50 sm:px-4 ${compact ? "h-full" : "w-full gap-4 py-4 sm:px-5"} ${completed ? "border-success/30 bg-success/5" : "border-border bg-background"}`}
+                className={`flex min-w-0 items-center gap-3 border px-3 py-3 transition-colors hover:border-primary/50 sm:px-4 ${compact ? "h-full" : "w-full gap-4 py-4 sm:px-5"} ${completed ? "border-success/30 bg-success/5" : disabled ? "border-border/60 bg-muted/20" : "border-border bg-background"}`}
               >
                 <span
                   className={`flex size-8 shrink-0 items-center justify-center rounded-sm ${completed ? "bg-success/10 text-success" : "bg-muted text-muted-foreground"}`}
@@ -141,8 +162,10 @@ export function WorkflowVisualization({ variant }: { variant: "dashboard" | "arc
                     {stage.detail}
                   </span>
                 </span>
-                <span className={`shrink-0 text-[9px] ${completed ? "text-success" : "text-muted-foreground"}`}>
-                  {completed ? "Complete" : "Pending"}
+                <span
+                  className={`shrink-0 text-[9px] ${completed ? "text-success" : "text-muted-foreground"}`}
+                >
+                  {completed ? "Complete" : disabled ? "Static Only" : "Pending"}
                 </span>
                 {compact ? null : (
                   <ArrowRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />

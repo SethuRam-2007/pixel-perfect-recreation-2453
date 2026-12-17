@@ -10,6 +10,8 @@ import {
 } from "lucide-react";
 
 import { AppShell } from "@/components/flaglens/app-shell";
+import { useProjectContext } from "@/components/flaglens/project-context";
+import { ProjectUploadPanel } from "@/components/flaglens/project-upload-panel";
 import { EmptyPanel, ErrorPanel, LoadingPanel } from "@/components/flaglens/state-panels";
 import { MetricTile, PageHeading, Panel, SectionHeading, StatusPill } from "@/components/flaglens/visuals";
 import { WorkflowVisualization } from "@/components/flaglens/workflow-visualization";
@@ -30,13 +32,13 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Live FlagLens dashboard showing discovered feature flags, dependency graph metrics, risk findings, and verification results.",
+          "Upload Python projects and inspect live feature flag discovery, dependency graphs, and risk scores.",
       },
       { property: "og:title", content: "Analysis summary · FlagLens" },
       {
         property: "og:description",
         content:
-          "Live FlagLens dashboard showing discovered feature flags, dependency graph metrics, risk findings, and verification results.",
+          "Upload Python projects and inspect live feature flag discovery, dependency graphs, and risk scores.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -46,6 +48,7 @@ export const Route = createFileRoute("/")({
 });
 
 function AnalysisSummaryPage() {
+  const { selectedProjectId, selectedProject, isUploadedProject } = useProjectContext();
   const flagsQuery = useFlagsQuery();
   const graphQuery = useGraphQuery();
   const risksQuery = useRisksQuery();
@@ -65,22 +68,20 @@ function AnalysisSummaryPage() {
     : 0;
   const fileCount = graphData
     ? graphData.nodes.filter((node) => node.kind === "file").length
-    : 0;
+    : selectedProject?.accepted_python_files ?? 0;
 
   const sharedVariables = graphData?.shared_variables ?? [];
-  const primarySharedVar =
-    sharedVariables.find((variable) => variable.name === "payment_token") ?? sharedVariables[0];
-  const otherSharedVars = sharedVariables.filter(
-    (variable) => variable.name !== primarySharedVar?.name,
-  );
+  const primarySharedVar = sharedVariables[0];
+  const otherSharedVars = sharedVariables.slice(1);
 
   const highestRisk = risksData?.risks[0];
+  const riskyCount = risksData ? risksData.summary.high + risksData.summary.medium : 0;
 
   const metrics = [
     {
       label: "Feature flags discovered",
       value: flagsData?.total ?? 0,
-      detail: "Source-level flag declarations",
+      detail: "AST is_enabled(...) checks",
       icon: FileCode2,
       tone: "primary" as const,
     },
@@ -92,9 +93,9 @@ function AnalysisSummaryPage() {
       tone: "primary" as const,
     },
     {
-      label: "Files analyzed",
+      label: "Python files analyzed",
       value: fileCount,
-      detail: "Sample application source files",
+      detail: isUploadedProject ? "Uploaded archive .py files" : "Sample application source files",
       icon: FileCode2,
       tone: "primary" as const,
     },
@@ -106,11 +107,11 @@ function AnalysisSummaryPage() {
       tone: "primary" as const,
     },
     {
-      label: "Graph relationships",
-      value: graphData?.edges.length ?? 0,
-      detail: "Calls, checks, and file edges",
-      icon: GitBranch,
-      tone: "primary" as const,
+      label: "Risky combinations",
+      value: riskyCount,
+      detail: `${graphData?.edges.length ?? 0} graph relationships`,
+      icon: ShieldAlert,
+      tone: riskyCount > 0 ? ("danger" as const) : ("success" as const),
     },
   ];
 
@@ -126,20 +127,20 @@ function AnalysisSummaryPage() {
       <PageHeading
         eyebrow="Source code / analysis pipeline"
         title="Analysis summary"
-        description="Live feature flag discovery, dependency analysis, risk scoring, and test verification powered by the FlagLens FastAPI backend."
+        description={
+          selectedProject
+            ? `Active workspace: ${selectedProject.project_name} (${isUploadedProject ? "Static Analysis Only" : "Trusted Bundled Demo"}).`
+            : "Upload a Python project ZIP or analyze the bundled sample application."
+        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
               size="sm"
-              onClick={() => analyzeMutation.mutate(undefined)}
+              onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
               disabled={analyzeMutation.isPending}
             >
-              {analyzeMutation.isPending ? (
-                <Loader2 className="animate-spin" />
-              ) : (
-                <Play />
-              )}
+              {analyzeMutation.isPending ? <Loader2 className="animate-spin" /> : <Play />}
               {analyzeMutation.isPending ? "Analyzing..." : "Analyze Project"}
             </Button>
             <Button asChild size="sm" variant="outline">
@@ -151,12 +152,14 @@ function AnalysisSummaryPage() {
         }
       />
 
+      <ProjectUploadPanel />
+
       {analyzeMutation.isError ? (
         <div className="mb-4">
           <ErrorPanel
             title="Project analysis failed"
             error={analyzeMutation.error}
-            onRetry={() => analyzeMutation.mutate(undefined)}
+            onRetry={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
             isRetrying={analyzeMutation.isPending}
           />
         </div>
@@ -164,15 +167,21 @@ function AnalysisSummaryPage() {
 
       {analyzeMutation.isSuccess ? (
         <Panel className="mb-4 border-success/30 bg-success/5 px-4 py-3 text-xs text-foreground">
-          <span className="font-semibold text-success">Analysis complete:</span>{" "}
-          {analyzeMutation.data.flags_discovered} flags discovered,{" "}
-          {analyzeMutation.data.graph.nodes} graph nodes, {analyzeMutation.data.graph.edges}{" "}
-          edges, {analyzeMutation.data.risks.high} high-risk interaction(s).
+          <span className="font-semibold text-success">Static Analysis: Completed</span>{" "}
+          for{" "}
+          <span className="font-mono font-semibold">
+            {analyzeMutation.data.project_name ?? selectedProjectId}
+          </span>{" "}
+          — {analyzeMutation.data.flags_discovered} flags discovered,{" "}
+          {analyzeMutation.data.graph.nodes} graph nodes, {analyzeMutation.data.graph.edges} edges,{" "}
+          {analyzeMutation.data.risks.high} high-risk / {analyzeMutation.data.risks.medium} medium-risk
+          interaction(s).
+          {isUploadedProject ? " Runtime Verification: Not Executed." : ""}
         </Panel>
       ) : null}
 
       {isLoading ? (
-        <LoadingPanel title="Loading live FlagLens analysis metrics..." rows={4} />
+        <LoadingPanel title="Loading analysis metrics for selected project..." rows={4} />
       ) : primaryError ? (
         <ErrorPanel
           title="Unable to load dashboard metrics"
@@ -182,13 +191,13 @@ function AnalysisSummaryPage() {
         />
       ) : !flagsData && !graphData ? (
         <EmptyPanel
-          title="No project analysis available"
-          description="Run POST /analyze to scan the sample application, build the dependency graph, and score interaction risks."
+          title="Project not analyzed yet"
+          description={`Click Analyze Project to run static AST flag discovery, dependency graph generation, and risk scoring on ${selectedProject?.project_name ?? selectedProjectId}.`}
           action={
             <Button
               type="button"
               size="sm"
-              onClick={() => analyzeMutation.mutate(undefined)}
+              onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
               disabled={analyzeMutation.isPending}
             >
               <Play />
@@ -225,7 +234,7 @@ function AnalysisSummaryPage() {
                 <div className="divide-y divide-border">
                   {flagsData.usages.map((usage) => (
                     <div
-                      key={`${usage.flag_name}:${usage.file_name}:${usage.function_name}`}
+                      key={`${usage.flag_name}:${usage.file_name}:${usage.function_name}:${usage.line_number ?? ""}`}
                       className="grid gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] sm:items-center"
                     >
                       <code className="font-mono text-xs font-semibold text-foreground">
@@ -234,12 +243,15 @@ function AnalysisSummaryPage() {
                       <span className="font-mono text-[11px] text-muted-foreground">
                         {usage.function_name}() <span className="text-border">·</span>{" "}
                         {usage.file_name}
+                        {usage.line_number ? `:${usage.line_number}` : ""}
                       </span>
                     </div>
                   ))}
                 </div>
               ) : (
-                <p className="text-xs text-muted-foreground">No flag usages discovered.</p>
+                <p className="text-xs text-muted-foreground">
+                  No supported is_enabled(...) feature-flag checks were found in this project.
+                </p>
               )}
             </Panel>
 
@@ -302,7 +314,7 @@ function AnalysisSummaryPage() {
                 title="Live risk summary"
                 detail={
                   risksData
-                    ? `${risksData.total_pairs_analyzed} flag pairs evaluated`
+                    ? `${risksData.total_pairs_analyzed} flag pairs evaluated (static heuristic ranking)`
                     : "Risk report pending"
                 }
                 action={
@@ -324,7 +336,10 @@ function AnalysisSummaryPage() {
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">
                       Score {highestRisk.risk_score}/100 ·{" "}
-                      {highestRisk.reachable_exceptions[0] ?? "Top evaluated pair"}
+                      {highestRisk.reachable_exceptions[0] ??
+                        (highestRisk.shared_symbols.length > 0
+                          ? `Shared: ${highestRisk.shared_symbols.join(", ")}`
+                          : "Top evaluated pair")}
                     </p>
                   </div>
                   <StatusPill
@@ -339,18 +354,20 @@ function AnalysisSummaryPage() {
                 </div>
               ) : (
                 <p className="text-xs text-muted-foreground">
-                  No risk results loaded yet. Run analysis to score pairs.
+                  No pairwise flag interactions evaluated (fewer than 2 flags discovered).
                 </p>
               )}
             </Panel>
 
             <Panel className="p-5 sm:p-6">
               <SectionHeading
-                title="Live verification status"
+                title="Verification status"
                 detail={
-                  resultsData
-                    ? `Last run ${resultsData.executed_at}`
-                    : "No verification run recorded yet"
+                  isUploadedProject
+                    ? "Static Analysis: Completed · Runtime Verification: Not Executed"
+                    : resultsData?.executed_at
+                      ? `Last run ${resultsData.executed_at}`
+                      : "No verification run recorded yet"
                 }
                 action={
                   <Button asChild size="sm" variant="outline">
@@ -360,9 +377,24 @@ function AnalysisSummaryPage() {
                   </Button>
                 }
               />
-              {resultsQuery.isError ? (
+              {isUploadedProject ? (
+                <div className="space-y-2 border border-border bg-background p-4 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Static Analysis</span>
+                    <span className="font-mono font-semibold text-success">Completed</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Runtime Verification</span>
+                    <span className="font-mono font-semibold text-warning">Not Executed</span>
+                  </div>
+                  <p className="pt-1 text-[11px] leading-5 text-muted-foreground">
+                    Uploaded Python code is never executed. Runtime verification requires a trusted
+                    execution environment and application-specific test configuration.
+                  </p>
+                </div>
+              ) : resultsQuery.isError ? (
                 <p className="text-xs text-danger">{getErrorMessage(resultsQuery.error)}</p>
-              ) : resultsData ? (
+              ) : resultsData?.summary ? (
                 <div className="grid grid-cols-3 gap-3">
                   <div className="border border-border bg-background p-3">
                     <p className="text-[10px] text-muted-foreground">Baseline passed</p>

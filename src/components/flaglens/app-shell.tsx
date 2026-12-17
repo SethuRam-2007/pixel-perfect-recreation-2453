@@ -13,6 +13,7 @@ import {
   Workflow,
 } from "lucide-react";
 
+import { useProjectContext } from "@/components/flaglens/project-context";
 import {
   useExplanationsQuery,
   useFlagsQuery,
@@ -72,6 +73,8 @@ function NavItems({ mobile = false }: { mobile?: boolean }) {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const { selectedProjectId, selectedProject, projects, setSelectedProjectId, isUploadedProject } =
+    useProjectContext();
   const healthQuery = useHealthQuery();
   const flagsQuery = useFlagsQuery();
   const graphQuery = useGraphQuery();
@@ -80,14 +83,22 @@ export function AppShell({ children }: { children: ReactNode }) {
   const resultsQuery = useResultsQuery();
   const explanationsQuery = useExplanationsQuery();
 
-  const completedStages = [
-    Boolean(flagsQuery.data && flagsQuery.data.total > 0),
-    Boolean(graphQuery.data && graphQuery.data.nodes.length > 0),
-    Boolean(risksQuery.data && risksQuery.data.risks.length > 0),
-    Boolean(generatedTestsQuery.data || resultsQuery.data),
-    Boolean(resultsQuery.data),
-    Boolean(explanationsQuery.data && explanationsQuery.data.total_explanations > 0),
-  ].filter(Boolean).length;
+  const totalStages = isUploadedProject ? 4 : 6;
+  const completedStages = isUploadedProject
+    ? [
+        Boolean(flagsQuery.data),
+        Boolean(graphQuery.data && graphQuery.data.nodes.length > 0),
+        Boolean(risksQuery.data),
+        Boolean(explanationsQuery.data),
+      ].filter(Boolean).length
+    : [
+        Boolean(flagsQuery.data && flagsQuery.data.total > 0),
+        Boolean(graphQuery.data && graphQuery.data.nodes.length > 0),
+        Boolean(risksQuery.data && risksQuery.data.risks.length > 0),
+        Boolean(generatedTestsQuery.data || resultsQuery.data?.summary),
+        Boolean(resultsQuery.data?.summary),
+        Boolean(explanationsQuery.data && explanationsQuery.data.total_explanations > 0),
+      ].filter(Boolean).length;
 
   const isHealthy = healthQuery.data?.status === "ok";
   const isCheckingHealth = healthQuery.isLoading;
@@ -102,6 +113,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     : isCheckingHealth
       ? "Checking backend..."
       : "Backend unreachable";
+
+  const activeProjectName =
+    selectedProject?.project_name ??
+    (selectedProjectId === "sample_app" ? "Sample E-Commerce App" : selectedProjectId);
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -123,24 +138,49 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className={cn("size-2 rounded-full", statusDotClass)} />
             <span>{statusLabel}</span>
           </div>
-          <p className="mt-2 truncate font-mono text-[10px] text-muted-foreground" title={getApiBaseUrl()}>
+          <p
+            className="mt-2 truncate font-mono text-[10px] text-muted-foreground"
+            title={getApiBaseUrl()}
+          >
             {getApiBaseUrl()}
           </p>
         </div>
       </aside>
 
       <div className="lg:pl-60">
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-background/95 px-4 backdrop-blur-md sm:px-6 lg:px-8">
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <GitFork className="size-3.5 text-primary" aria-hidden="true" />
-            <span className="font-medium text-foreground">FlagLens / sample application</span>
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-border bg-background/95 px-4 backdrop-blur-md sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+            <GitFork className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+            <span className="font-medium text-foreground">FlagLens</span>
             <span className="text-border">/</span>
-            <span>main</span>
+            {projects.length > 1 ? (
+              <select
+                value={selectedProjectId}
+                onChange={(event) => setSelectedProjectId(event.target.value)}
+                aria-label="Active workspace"
+                className="max-w-[240px] truncate rounded-sm border border-border bg-card px-2 py-1 text-xs font-medium text-foreground focus:outline-hidden focus:ring-1 focus:ring-ring"
+              >
+                {projects.map((project) => (
+                  <option key={project.project_id} value={project.project_id}>
+                    {project.project_name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="truncate font-medium text-foreground">{activeProjectName}</span>
+            )}
+            {isUploadedProject ? (
+              <span className="hidden rounded-sm border border-primary/35 bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] text-primary sm:inline">
+                Static Only
+              </span>
+            ) : null}
           </div>
-          <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+          <div className="flex shrink-0 items-center gap-2 text-[11px] text-muted-foreground">
             <span className={cn("size-1.5 rounded-full", statusDotClass)} />
             <span className="hidden sm:inline">Analysis stages</span>
-            <span>{completedStages} / 6 complete</span>
+            <span>
+              {completedStages} / {totalStages} complete
+            </span>
           </div>
         </header>
 

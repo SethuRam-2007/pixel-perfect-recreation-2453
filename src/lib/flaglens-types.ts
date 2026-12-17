@@ -2,6 +2,76 @@ export interface HealthResponse {
   status: string;
 }
 
+export type ProjectSourceType = "sample" | "uploaded";
+
+export interface ProjectEvaluation {
+  project_id: string;
+  source_type: ProjectSourceType;
+  analysis_time_ms: number;
+  python_files: number;
+  total_lines: number;
+  project_size_bytes: number;
+  flags_detected: number;
+  flag_usages: number;
+  pairs_analyzed: number;
+  graph_nodes: number;
+  graph_edges: number;
+  shared_variables: number;
+  risk_summary: RiskSummary;
+  syntax_errors: Array<{ file_name: string; message: string }>;
+  unsupported_patterns: Array<{
+    file_name: string;
+    line_number: number | null;
+    pattern: string;
+    summary: string;
+  }>;
+  unsupported_constructs: string[];
+  warnings: string[];
+  limitations: string[];
+}
+
+export interface ProjectSummary {
+  project_id: string;
+  project_name: string;
+  archive_filename: string | null;
+  source_type: ProjectSourceType;
+  execution_allowed: boolean;
+  upload_status: string;
+  uploaded_at: string | null;
+  accepted_python_files: number;
+  accepted_files: string[];
+  skipped_files: string[];
+  warnings: string[];
+  validation_errors: string[];
+  total_bytes: number;
+  total_lines: number | null;
+  analysis_status: "pending" | "completed" | "failed";
+  static_analysis_status: "Pending" | "Completed" | "Failed";
+  runtime_verification_status: "Not Executed" | "Executed";
+  analyzed_at: string | null;
+  analysis_error: string | null;
+  evaluation: ProjectEvaluation | null;
+}
+
+export interface ProjectsListResponse {
+  total: number;
+  projects: ProjectSummary[];
+}
+
+export interface UploadProjectResponse {
+  project_id: string;
+  project_name: string;
+  archive_filename: string;
+  source_type: "uploaded";
+  upload_status: string;
+  accepted_python_files: number;
+  accepted_files: string[];
+  skipped_files: string[];
+  warnings: string[];
+  validation_errors: string[];
+  analysis_status: "pending";
+}
+
 export interface RiskSummary {
   high: number;
   medium: number;
@@ -11,7 +81,12 @@ export interface RiskSummary {
 
 export interface AnalyzeResponse {
   status: string;
+  project_id?: string;
+  project_name?: string;
+  source_type?: ProjectSourceType;
   source_dir: string;
+  static_analysis_status?: string;
+  runtime_verification_status?: string;
   flags_discovered: number;
   flags: string[];
   graph: {
@@ -20,18 +95,30 @@ export interface AnalyzeResponse {
     shared_variables: number;
   };
   risks: RiskSummary;
+  warnings?: string[];
+  evaluation?: ProjectEvaluation;
 }
 
 export interface FlagUsage {
   flag_name: string;
   file_name: string;
   function_name: string;
+  line_number?: number | null;
 }
 
 export interface FlagsResponse {
+  project_id?: string;
   total: number;
   flags: string[];
   usages: FlagUsage[];
+  warnings?: string[];
+  syntax_errors?: Array<{ file_name: string; message: string }>;
+  unsupported_patterns?: Array<{
+    file_name: string;
+    line_number: number | null;
+    pattern: string;
+    summary: string;
+  }>;
 }
 
 export type GraphNodeKind = "file" | "flag" | "function";
@@ -85,7 +172,7 @@ export interface RiskEvidence {
 }
 
 export interface RecommendedTestFocus {
-  entry_point: string;
+  entry_point: string | null;
   flag_assignments: Record<string, boolean>;
   expected_failure_signals: string[];
 }
@@ -108,7 +195,7 @@ export interface RiskInteraction {
   shared_symbols: string[];
   reachable_exceptions: string[];
   evidence: RiskEvidence[];
-  recommended_test_focus?: RecommendedTestFocus;
+  recommended_test_focus?: RecommendedTestFocus | null;
 }
 
 export interface RisksResponse {
@@ -119,6 +206,8 @@ export interface RisksResponse {
   total_pairs_analyzed: number;
   summary: RiskSummary;
   risks: RiskInteraction[];
+  warnings?: string[];
+  limitations?: string[];
 }
 
 export interface GeneratedTestArtifact {
@@ -176,10 +265,17 @@ export interface VerificationSummary {
 }
 
 export interface VerificationResultsResponse {
-  schema_version: string;
-  executed_at: string;
-  source_metadata: string;
-  summary: VerificationSummary;
+  schema_version?: string;
+  executed_at?: string;
+  source_metadata?: string;
+  project_id?: string;
+  project_name?: string;
+  source_type?: ProjectSourceType;
+  static_analysis_status?: string;
+  runtime_verification_status?: string;
+  execution_allowed?: boolean;
+  reason?: string;
+  summary: VerificationSummary | null;
   results: VerificationResultItem[];
 }
 

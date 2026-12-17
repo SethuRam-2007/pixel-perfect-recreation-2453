@@ -3,6 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, Loader2, Minus, Play, Plus, RotateCcw } from "lucide-react";
 
 import { AppShell } from "@/components/flaglens/app-shell";
+import { useProjectContext } from "@/components/flaglens/project-context";
 import { EmptyPanel, ErrorPanel, LoadingPanel } from "@/components/flaglens/state-panels";
 import { PageHeading, Panel, SectionHeading } from "@/components/flaglens/visuals";
 import { Badge } from "@/components/ui/badge";
@@ -49,11 +50,14 @@ type SelectionItem =
     };
 
 function DependencyGraphPage() {
+  const { selectedProjectId, selectedProject } = useProjectContext();
   const graphQuery = useGraphQuery();
   const analyzeMutation = useAnalyzeMutation();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
-  const [nodeKindFilter, setNodeKindFilter] = useState<"all" | "flag" | "function" | "file">("all");
+  const [nodeKindFilter, setNodeKindFilter] = useState<"all" | "flag" | "function" | "file">(
+    "all",
+  );
   const [edgeRelationFilter, setEdgeRelationFilter] = useState<
     "all" | "checks" | "calls" | "defined_in"
   >("all");
@@ -75,7 +79,6 @@ function DependencyGraphPage() {
     const checkEdges = graph.edges.filter((e) => e.relation === "checks");
     const callEdges = graph.edges.filter((e) => e.relation === "calls");
 
-    // Map each flag -> entry functions it checks
     const flagEntryPairs = checkEdges
       .map((edge) => ({
         flag: nodesById.get(edge.source),
@@ -83,7 +86,6 @@ function DependencyGraphPage() {
       }))
       .filter((pair): pair is { flag: GraphNode; fn: GraphNode } => Boolean(pair.flag && pair.fn));
 
-    // Find orchestrator functions that call 2+ flagged entry functions (e.g., checkout)
     const entryFnIds = new Set(flagEntryPairs.map((pair) => pair.fn.id));
     const callerCounts = new Map<string, number>();
     for (const edge of callEdges) {
@@ -98,7 +100,6 @@ function DependencyGraphPage() {
       ? nodesById.get(orchestratorIds[0])
       : undefined;
 
-    // Shared variables connected to flagged entry functions
     const flaggedFnKeys = new Set(
       flagEntryPairs.map((pair) => `${pair.fn.file ?? ""}:${pair.fn.label}`),
     );
@@ -129,7 +130,9 @@ function DependencyGraphPage() {
     if (!graph || !derived) return null;
     const effectiveId =
       selectedId ??
-      (derived.primarySharedVar ? `shared:${derived.primarySharedVar.name}` : graph.nodes[0]?.id ?? null);
+      (derived.primarySharedVar
+        ? `shared:${derived.primarySharedVar.name}`
+        : (graph.nodes[0]?.id ?? null));
 
     if (!effectiveId) return null;
 
@@ -186,7 +189,7 @@ function DependencyGraphPage() {
   return (
     <AppShell>
       <PageHeading
-        eyebrow="Stage 2 / dependency analysis"
+        eyebrow={`Stage 2 / dependency analysis · ${selectedProject?.project_name ?? selectedProjectId}`}
         title="Dependency graph"
         description="Explore actual feature flags, function call paths, source files, and shared variables returned by GET /graph."
         actions={
@@ -194,7 +197,7 @@ function DependencyGraphPage() {
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => analyzeMutation.mutate(undefined)}
+            onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
             disabled={analyzeMutation.isPending}
           >
             {analyzeMutation.isPending ? <Loader2 className="animate-spin" /> : <Play />}
@@ -214,13 +217,13 @@ function DependencyGraphPage() {
         />
       ) : !graph || !derived || graph.nodes.length === 0 ? (
         <EmptyPanel
-          title="Dependency graph is empty"
-          description="Run project analysis to build nodes, edges, and shared variable mappings."
+          title="Dependency graph is not built yet"
+          description="Run Analyze Project to extract AST nodes, call edges, and shared variable mappings for the selected project."
           action={
             <Button
               type="button"
               size="sm"
-              onClick={() => analyzeMutation.mutate(undefined)}
+              onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
               disabled={analyzeMutation.isPending}
             >
               <Play />
@@ -291,13 +294,20 @@ function DependencyGraphPage() {
               </div>
             </div>
 
-            <LiveGraphCanvas
-              derived={derived}
-              sharedVariables={graph.shared_variables}
-              selectedId={activeSelection?.id ?? ""}
-              onSelect={setSelectedId}
-              zoom={zoom}
-            />
+            {derived.flagEntryPairs.length > 0 ? (
+              <LiveGraphCanvas
+                derived={derived}
+                sharedVariables={graph.shared_variables}
+                selectedId={activeSelection?.id ?? ""}
+                onSelect={setSelectedId}
+                zoom={zoom}
+              />
+            ) : (
+              <div className="px-5 py-10 text-center text-xs text-muted-foreground">
+                No flag-to-function (`checks`) edges were found in this project. Inspect all{" "}
+                {graph.nodes.length} nodes and {graph.edges.length} call/file relationships below.
+              </div>
+            )}
 
             <div className="grid border-t border-border lg:grid-cols-[minmax(0,1fr)_360px]">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 text-[10px] text-muted-foreground sm:px-5">
@@ -385,7 +395,7 @@ function DependencyGraphPage() {
               {derived.primarySharedVar ? (
                 <div className="border-l-2 border-warning bg-warning/5 px-4 py-3">
                   <p className="text-[9px] uppercase tracking-[0.1em] text-muted-foreground">
-                    Primary flagged shared variable
+                    Primary shared variable
                   </p>
                   <h3 className="mt-1 font-mono text-sm font-semibold text-foreground">
                     {derived.primarySharedVar.name}
@@ -400,7 +410,9 @@ function DependencyGraphPage() {
                       .join(" ↔ ")}
                   </p>
                 </div>
-              ) : null}
+              ) : (
+                <p className="text-xs text-muted-foreground">No shared variables detected.</p>
+              )}
 
               <div>
                 <p className="mb-2 text-[9px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
@@ -557,7 +569,6 @@ function LiveGraphCanvas({
   const orchestratorY = Math.round(canvasHeight / 2 - 24);
   const primaryShared = derived.primarySharedVar ?? sharedVariables[0];
 
-  // Determine which entry functions touch the primary shared variable
   const sharedConnectedFnIndices = derived.flagEntryPairs
     .map((pair, idx) => {
       if (!primaryShared) return -1;
@@ -576,7 +587,6 @@ function LiveGraphCanvas({
         )
       : 126;
 
-  // Determine which entry functions are called by the primary orchestrator
   const orchestratorCallees = new Set(
     derived.callEdges
       .filter((edge) => edge.source === derived.primaryOrchestrator?.id)
@@ -625,14 +635,12 @@ function LiveGraphCanvas({
             const yMid = 94 + index * 112;
             const orchestratorMid = orchestratorY + 24;
             return (
-              <g key={`${pair.flag.id}:${pair.fn.id}`}>
-                {/* Flag -> Entry function */}
+              <g key={`${pair.flag.id}:${pair.fn.id}:${index}`}>
                 <path
                   d={`M192 ${yMid} C275 ${yMid} 295 ${yMid} 375 ${yMid}`}
                   className="graph-edge"
                   markerEnd="url(#dependency-arrow)"
                 />
-                {/* Orchestrator -> Entry function */}
                 {derived.primaryOrchestrator && orchestratorCallees.has(pair.fn.id) ? (
                   <path
                     d={`M760 ${orchestratorMid} C665 ${orchestratorMid} 640 ${yMid} 555 ${yMid}`}
@@ -676,7 +684,7 @@ function LiveGraphCanvas({
         {derived.flagEntryPairs.map((pair, index) => {
           const y = 70 + index * 112;
           return (
-            <div key={pair.flag.id}>
+            <div key={`${pair.flag.id}:${pair.fn.id}:${index}`}>
               <GraphNodeButton
                 id={pair.flag.id}
                 label={pair.flag.label}
