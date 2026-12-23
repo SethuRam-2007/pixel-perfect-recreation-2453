@@ -96,7 +96,7 @@ export interface AnalyzeResponse {
   };
   risks: RiskSummary;
   warnings?: string[];
-  evaluation?: ProjectEvaluation;
+  evaluation?: ProjectEvaluation | null;
 }
 
 export interface FlagUsage {
@@ -246,11 +246,7 @@ export interface VerificationResultItem {
   status: "PASS" | "FAIL";
   /** Raw pytest runner assertion status: "PASSED" or "FAILED" */
   pytest_status: "PASSED" | "FAILED";
-  verification_status:
-    | "BASELINE_PASS"
-    | "CONFIRMED_FAILURE"
-    | "UNEXPECTED_FAILURE"
-    | "NO_FAILURE";
+  verification_status: "BASELINE_PASS" | "CONFIRMED_FAILURE" | "UNEXPECTED_FAILURE" | "NO_FAILURE";
   exception_type: string | null;
   exception_message: string | null;
   traceback: string | null;
@@ -304,4 +300,32 @@ export interface ExplanationsResponse {
   source_results: string | null;
   total_explanations: number;
   explanations: ExplanationItem[];
+}
+
+export type AnalysisJobStatus =
+  "queued" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
+
+export interface AnalysisJobError {
+  code: string;
+  message: string;
+  retryable: boolean;
+}
+
+export interface AnalysisJobResponse {
+  job_id: string;
+  project_id: string;
+  status: AnalysisJobStatus;
+  stage: string | null;
+  attempt: number;
+  created_at: string;
+  updated_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+  error: AnalysisJobError | null;
+  deduplicated: boolean;
+  status_url: string;
+}
+
+export interface JobResultsResponse extends AnalyzeResponse {
+  job_id: string;
 }

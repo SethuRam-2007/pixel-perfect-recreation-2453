@@ -10,19 +10,28 @@ import {
 } from "lucide-react";
 
 import { AppShell } from "@/components/flaglens/app-shell";
+import { AsyncJobStatusPanel } from "@/components/flaglens/async-job-panel";
 import { useProjectContext } from "@/components/flaglens/project-context";
 import { ProjectUploadPanel } from "@/components/flaglens/project-upload-panel";
 import { EmptyPanel, ErrorPanel, LoadingPanel } from "@/components/flaglens/state-panels";
-import { MetricTile, PageHeading, Panel, SectionHeading, StatusPill } from "@/components/flaglens/visuals";
+import {
+  MetricTile,
+  PageHeading,
+  Panel,
+  SectionHeading,
+  StatusPill,
+} from "@/components/flaglens/visuals";
 import { WorkflowVisualization } from "@/components/flaglens/workflow-visualization";
 import { Button } from "@/components/ui/button";
 import {
+  useAnalysisSummaryQuery,
   useAnalyzeMutation,
   useFlagsQuery,
   useGraphQuery,
   useResultsQuery,
   useRisksQuery,
 } from "@/hooks/use-flaglens";
+import { useAsyncAnalysisJob } from "@/hooks/use-async-analysis-job";
 import { getErrorMessage } from "@/lib/flaglens-api";
 
 export const Route = createFileRoute("/")({
@@ -53,7 +62,9 @@ function AnalysisSummaryPage() {
   const graphQuery = useGraphQuery();
   const risksQuery = useRisksQuery();
   const resultsQuery = useResultsQuery();
+  const analysisSummaryQuery = useAnalysisSummaryQuery();
   const analyzeMutation = useAnalyzeMutation();
+  const asyncJob = useAsyncAnalysisJob();
 
   const isLoading = flagsQuery.isLoading || graphQuery.isLoading || risksQuery.isLoading;
   const primaryError = flagsQuery.error ?? graphQuery.error ?? risksQuery.error;
@@ -62,25 +73,30 @@ function AnalysisSummaryPage() {
   const graphData = graphQuery.data;
   const risksData = risksQuery.data;
   const resultsData = resultsQuery.data;
+  const summaryData = asyncJob.result ?? analysisSummaryQuery.data ?? analyzeMutation.data ?? null;
 
   const functionCount = graphData
     ? graphData.nodes.filter((node) => node.kind === "function").length
     : 0;
   const fileCount = graphData
     ? graphData.nodes.filter((node) => node.kind === "file").length
-    : selectedProject?.accepted_python_files ?? 0;
+    : (selectedProject?.accepted_python_files ?? summaryData?.evaluation?.python_files ?? 0);
 
   const sharedVariables = graphData?.shared_variables ?? [];
   const primarySharedVar = sharedVariables[0];
   const otherSharedVars = sharedVariables.slice(1);
 
   const highestRisk = risksData?.risks[0];
-  const riskyCount = risksData ? risksData.summary.high + risksData.summary.medium : 0;
+  const riskyCount = risksData
+    ? risksData.summary.high + risksData.summary.medium
+    : summaryData
+      ? summaryData.risks.high + summaryData.risks.medium
+      : 0;
 
   const metrics = [
     {
       label: "Feature flags discovered",
-      value: flagsData?.total ?? 0,
+      value: flagsData?.total ?? summaryData?.flags_discovered ?? 0,
       detail: "AST is_enabled(...) checks",
       icon: FileCode2,
       tone: "primary" as const,
@@ -101,7 +117,7 @@ function AnalysisSummaryPage() {
     },
     {
       label: "Graph nodes",
-      value: graphData?.nodes.length ?? 0,
+      value: graphData?.nodes.length ?? summaryData?.graph.nodes ?? 0,
       detail: "Feature, function, and file nodes",
       icon: GitBranch,
       tone: "primary" as const,
@@ -109,7 +125,7 @@ function AnalysisSummaryPage() {
     {
       label: "Risky combinations",
       value: riskyCount,
-      detail: `${graphData?.edges.length ?? 0} graph relationships`,
+      detail: `${graphData?.edges.length ?? summaryData?.graph.edges ?? 0} graph relationships`,
       icon: ShieldAlert,
       tone: riskyCount > 0 ? ("danger" as const) : ("success" as const),
     },
@@ -138,10 +154,20 @@ function AnalysisSummaryPage() {
               type="button"
               size="sm"
               onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
-              disabled={analyzeMutation.isPending}
+              disabled={analyzeMutation.isPending || asyncJob.isActive}
             >
               {analyzeMutation.isPending ? <Loader2 className="animate-spin" /> : <Play />}
               {analyzeMutation.isPending ? "Analyzing..." : "Analyze Project"}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => void asyncJob.startAsyncAnalysis(selectedProjectId)}
+              disabled={asyncJob.isActive || analyzeMutation.isPending}
+            >
+              {asyncJob.isActive ? <Loader2 className="animate-spin" /> : <Play />}
+              {asyncJob.isActive ? "Running Job..." : "Analyze Async"}
             </Button>
             <Button asChild size="sm" variant="outline">
               <Link to="/flags">
@@ -152,7 +178,13 @@ function AnalysisSummaryPage() {
         }
       />
 
-      <ProjectUploadPanel />
+      <ProjectUploadPanel asyncJob={asyncJob} />
+
+      <AsyncJobStatusPanel
+        controller={asyncJob}
+        projectName={selectedProject?.project_name ?? selectedProjectId}
+        onRetry={() => void asyncJob.startAsyncAnalysis(selectedProjectId)}
+      />
 
       {analyzeMutation.isError ? (
         <div className="mb-4">
@@ -167,42 +199,53 @@ function AnalysisSummaryPage() {
 
       {analyzeMutation.isSuccess ? (
         <Panel className="mb-4 border-success/30 bg-success/5 px-4 py-3 text-xs text-foreground">
-          <span className="font-semibold text-success">Static Analysis: Completed</span>{" "}
-          for{" "}
+          <span className="font-semibold text-success">Static Analysis: Completed</span> for{" "}
           <span className="font-mono font-semibold">
             {analyzeMutation.data.project_name ?? selectedProjectId}
           </span>{" "}
           — {analyzeMutation.data.flags_discovered} flags discovered,{" "}
           {analyzeMutation.data.graph.nodes} graph nodes, {analyzeMutation.data.graph.edges} edges,{" "}
-          {analyzeMutation.data.risks.high} high-risk / {analyzeMutation.data.risks.medium} medium-risk
-          interaction(s).
+          {analyzeMutation.data.risks.high} high-risk / {analyzeMutation.data.risks.medium}{" "}
+          medium-risk interaction(s).
           {isUploadedProject ? " Runtime Verification: Not Executed." : ""}
         </Panel>
       ) : null}
 
       {isLoading ? (
         <LoadingPanel title="Loading analysis metrics for selected project..." rows={4} />
-      ) : primaryError ? (
+      ) : primaryError && !summaryData ? (
         <ErrorPanel
           title="Unable to load dashboard metrics"
           error={primaryError}
           onRetry={refetchAll}
           isRetrying={flagsQuery.isFetching || graphQuery.isFetching || risksQuery.isFetching}
         />
-      ) : !flagsData && !graphData ? (
+      ) : !flagsData && !graphData && !summaryData ? (
         <EmptyPanel
           title="Project not analyzed yet"
-          description={`Click Analyze Project to run static AST flag discovery, dependency graph generation, and risk scoring on ${selectedProject?.project_name ?? selectedProjectId}.`}
+          description={`Click Analyze Project or Analyze Async to run static AST flag discovery, dependency graph generation, and risk scoring on ${selectedProject?.project_name ?? selectedProjectId}.`}
           action={
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
-              disabled={analyzeMutation.isPending}
-            >
-              <Play />
-              Analyze Project
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
+                disabled={analyzeMutation.isPending || asyncJob.isActive}
+              >
+                <Play />
+                Analyze Project
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => void asyncJob.startAsyncAnalysis(selectedProjectId)}
+                disabled={asyncJob.isActive || analyzeMutation.isPending}
+              >
+                <Play />
+                Analyze Async
+              </Button>
+            </div>
           }
         />
       ) : (
@@ -221,7 +264,11 @@ function AnalysisSummaryPage() {
             <Panel className="p-5 sm:p-6">
               <SectionHeading
                 title="Discovered source artifacts"
-                detail={`${flagsData?.total ?? 0} flags from GET /flags`}
+                detail={
+                  flagsData
+                    ? `${flagsData.total} flags from GET /flags`
+                    : `${summaryData?.flags_discovered ?? 0} flags from async job results`
+                }
                 action={
                   <Button asChild size="sm" variant="outline">
                     <Link to="/flags">
@@ -246,6 +293,17 @@ function AnalysisSummaryPage() {
                         {usage.line_number ? `:${usage.line_number}` : ""}
                       </span>
                     </div>
+                  ))}
+                </div>
+              ) : !flagsData && summaryData && summaryData.flags.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {summaryData.flags.map((flagName) => (
+                    <code
+                      key={flagName}
+                      className="rounded-sm border border-border bg-background px-2 py-1 font-mono text-xs font-semibold text-foreground"
+                    >
+                      {flagName}
+                    </code>
                   ))}
                 </div>
               ) : (
@@ -315,7 +373,9 @@ function AnalysisSummaryPage() {
                 detail={
                   risksData
                     ? `${risksData.total_pairs_analyzed} flag pairs evaluated (static heuristic ranking)`
-                    : "Risk report pending"
+                    : summaryData
+                      ? `${summaryData.risks.high} HIGH · ${summaryData.risks.medium} MEDIUM · ${summaryData.risks.low} LOW (from async job summary)`
+                      : "Risk report pending"
                 }
                 action={
                   <Button asChild size="sm" variant="outline">

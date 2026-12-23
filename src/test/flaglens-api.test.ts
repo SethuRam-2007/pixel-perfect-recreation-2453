@@ -3,9 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
   flaglensApi,
+  formatAsyncJobErrorMessage,
   getApiBaseUrl,
   getErrorMessage,
   isNotFoundError,
+  transformJobResultsToAnalyzeResponse,
 } from "@/lib/flaglens-api";
 
 describe("FlagLens API client", () => {
@@ -136,5 +138,105 @@ describe("FlagLens API client", () => {
     const err = new ApiError(404, "test_results.json not found.", "http://127.0.0.1:8000/results");
     expect(isNotFoundError(err)).toBe(true);
     expect(getErrorMessage(err)).toBe("test_results.json not found.");
+  });
+
+  it("calls /jobs/analyze, /jobs/{id}, /jobs/{id}/results and transforms job results", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            job_id: "job_20261223_abc12345",
+            project_id: "proj_1",
+            status: "queued",
+            stage: "queued",
+            attempt: 0,
+            created_at: "2026-12-23T10:00:00Z",
+            updated_at: "2026-12-23T10:00:00Z",
+            started_at: null,
+            completed_at: null,
+            error: null,
+            deduplicated: false,
+            status_url: "/jobs/job_20261223_abc12345",
+          }),
+          { status: 202, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            job_id: "job_20261223_abc12345",
+            project_id: "proj_1",
+            status: "succeeded",
+            stage: "completed",
+            attempt: 1,
+            created_at: "2026-12-23T10:00:00Z",
+            updated_at: "2026-12-23T10:00:05Z",
+            started_at: "2026-12-23T10:00:01Z",
+            completed_at: "2026-12-23T10:00:05Z",
+            error: null,
+            deduplicated: false,
+            status_url: "/jobs/job_20261223_abc12345",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            status: "analyzed",
+            job_id: "job_20261223_abc12345",
+            project_id: "proj_1",
+            project_name: "Async App",
+            source_type: "uploaded",
+            source_dir: "workspace://proj_1/source",
+            static_analysis_status: "Completed",
+            runtime_verification_status: "Not Executed",
+            flags_discovered: 2,
+            flags: ["FLAG_A", "FLAG_B"],
+            graph: { nodes: 6, edges: 5, shared_variables: 1 },
+            risks: { high: 1, medium: 0, low: 0, test_candidates: 1 },
+            warnings: [],
+            evaluation: null,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+    const created = await flaglensApi.createAnalyzeJob({
+      projectId: "proj_1",
+      idempotencyKey: "key_1",
+    });
+    expect(created.job_id).toBe("job_20261223_abc12345");
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "http://127.0.0.1:8000/jobs/analyze?project_id=proj_1",
+      expect.objectContaining({ method: "POST" }),
+    );
+
+    const polled = await flaglensApi.getJobStatus(created.job_id, { projectId: "proj_1" });
+    expect(polled.status).toBe("succeeded");
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "http://127.0.0.1:8000/jobs/job_20261223_abc12345?project_id=proj_1",
+      expect.anything(),
+    );
+
+    const rawResults = await flaglensApi.getJobResults(created.job_id, { projectId: "proj_1" });
+    const transformed = transformJobResultsToAnalyzeResponse(rawResults);
+    expect(transformed.flags_discovered).toBe(2);
+    expect(transformed.graph.nodes).toBe(6);
+    expect(transformed.risks.high).toBe(1);
+    expect("job_id" in transformed).toBe(false);
+
+    expect(
+      formatAsyncJobErrorMessage(
+        new ApiError(
+          503,
+          "Analysis queue is currently unavailable.",
+          "http://127.0.0.1:8000/jobs/analyze",
+        ),
+      ),
+    ).toContain("HTTP 503");
   });
 });

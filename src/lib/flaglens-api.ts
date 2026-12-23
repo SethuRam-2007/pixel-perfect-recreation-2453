@@ -1,10 +1,13 @@
 import type {
+  AnalysisJobResponse,
+  AnalysisJobStatus,
   AnalyzeResponse,
   ExplanationsResponse,
   FlagsResponse,
   GeneratedTestsResponse,
   GraphResponse,
   HealthResponse,
+  JobResultsResponse,
   ProjectSummary,
   ProjectsListResponse,
   RisksResponse,
@@ -26,15 +29,72 @@ export class ApiError extends Error {
   readonly detail: string;
   readonly url: string;
   readonly validationErrors: string[];
+  readonly jobStatus?: AnalysisJobStatus;
 
-  constructor(status: number, detail: string, url: string, validationErrors: string[] = []) {
+  constructor(
+    status: number,
+    detail: string,
+    url: string,
+    validationErrors: string[] = [],
+    jobStatus?: AnalysisJobStatus,
+  ) {
     super(detail);
     this.name = "ApiError";
     this.status = status;
     this.detail = detail;
     this.url = url;
     this.validationErrors = validationErrors;
+    if (jobStatus !== undefined) {
+      this.jobStatus = jobStatus;
+    }
   }
+}
+
+export function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
+}
+
+export function formatAsyncJobErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    switch (error.status) {
+      case 403:
+        return `Local access restricted (HTTP 403): ${error.detail}`;
+      case 404:
+        return `Job or project workspace not found (HTTP 404): ${error.detail}`;
+      case 409:
+        return `Job results not ready (HTTP 409): ${error.detail}`;
+      case 410:
+        return `Analysis job expired or workspace was cleaned up (HTTP 410): ${error.detail}`;
+      case 503:
+        return `Async analysis queue unavailable (HTTP 503): ${error.detail} Ensure Redis and the worker are running, or use synchronous Analyze Project.`;
+      default:
+        return error.detail;
+    }
+  }
+  return getErrorMessage(error);
+}
+
+export function transformJobResultsToAnalyzeResponse(results: JobResultsResponse): AnalyzeResponse {
+  const transformed: AnalyzeResponse = {
+    status: results.status || "analyzed",
+    source_dir: results.source_dir,
+    flags_discovered: results.flags_discovered ?? 0,
+    flags: Array.isArray(results.flags) ? results.flags : [],
+    graph: results.graph ?? { nodes: 0, edges: 0, shared_variables: 0 },
+    risks: results.risks ?? { high: 0, medium: 0, low: 0, test_candidates: 0 },
+  };
+  if (results.project_id !== undefined) transformed.project_id = results.project_id;
+  if (results.project_name !== undefined) transformed.project_name = results.project_name;
+  if (results.source_type !== undefined) transformed.source_type = results.source_type;
+  if (results.static_analysis_status !== undefined) {
+    transformed.static_analysis_status = results.static_analysis_status;
+  }
+  if (results.runtime_verification_status !== undefined) {
+    transformed.runtime_verification_status = results.runtime_verification_status;
+  }
+  if (results.warnings !== undefined) transformed.warnings = results.warnings;
+  if (results.evaluation !== undefined) transformed.evaluation = results.evaluation;
+  return transformed;
 }
 
 export function isNotFoundError(error: unknown): boolean {
@@ -54,9 +114,18 @@ export function getErrorMessage(error: unknown): string {
   return "An unexpected error occurred while communicating with the FlagLens backend.";
 }
 
+const VALID_JOB_STATUSES = new Set<AnalysisJobStatus>([
+  "queued",
+  "running",
+  "succeeded",
+  "failed",
+  "cancelled",
+  "expired",
+]);
+
 async function extractErrorInfo(
   response: Response,
-): Promise<{ detail: string; validationErrors: string[] }> {
+): Promise<{ detail: string; validationErrors: string[]; jobStatus?: AnalysisJobStatus }> {
   const fallback = `Request failed with status ${response.status} ${response.statusText}`.trim();
   try {
     const text = await response.text();
@@ -66,12 +135,23 @@ async function extractErrorInfo(
       return { detail: parsed.detail, validationErrors: [] };
     }
     if (parsed.detail && typeof parsed.detail === "object") {
-      const obj = parsed.detail as { message?: unknown; validation_errors?: unknown };
-      const msg = typeof obj.message === "string" && obj.message.length > 0 ? obj.message : fallback;
+      const obj = parsed.detail as {
+        message?: unknown;
+        validation_errors?: unknown;
+        status?: unknown;
+      };
+      const msg =
+        typeof obj.message === "string" && obj.message.length > 0 ? obj.message : fallback;
       const errs = Array.isArray(obj.validation_errors)
         ? obj.validation_errors.filter((item): item is string => typeof item === "string")
         : [];
-      return { detail: msg, validationErrors: errs };
+      const parsedStatus =
+        typeof obj.status === "string" && VALID_JOB_STATUSES.has(obj.status as AnalysisJobStatus)
+          ? (obj.status as AnalysisJobStatus)
+          : undefined;
+      return parsedStatus
+        ? { detail: msg, validationErrors: errs, jobStatus: parsedStatus }
+        : { detail: msg, validationErrors: errs };
     }
     if (typeof parsed.message === "string" && parsed.message.length > 0) {
       return { detail: parsed.message, validationErrors: [] };
@@ -82,8 +162,8 @@ async function extractErrorInfo(
   }
 }
 
-function withProjectQuery(path: string, projectId?: string): string {
-  if (!projectId || projectId === SAMPLE_PROJECT_ID) {
+function withProjectQuery(path: string, projectId?: string, includeSample = false): string {
+  if (!projectId || (!includeSample && projectId === SAMPLE_PROJECT_ID)) {
     return path;
   }
   const sep = path.includes("?") ? "&" : "?";
@@ -105,6 +185,9 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
       headers,
     });
   } catch (error) {
+    if (isAbortError(error)) {
+      throw error;
+    }
     const message =
       error instanceof Error && error.message && error.message !== "Failed to fetch"
         ? error.message
@@ -113,8 +196,8 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   if (!response.ok) {
-    const { detail, validationErrors } = await extractErrorInfo(response);
-    throw new ApiError(response.status, detail, url, validationErrors);
+    const { detail, validationErrors, jobStatus } = await extractErrorInfo(response);
+    throw new ApiError(response.status, detail, url, validationErrors, jobStatus);
   }
 
   return (await response.json()) as T;
@@ -123,8 +206,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 export const flaglensApi = {
   getHealth: (): Promise<HealthResponse> => requestJson<HealthResponse>("/health"),
 
-  listProjects: (): Promise<ProjectsListResponse> =>
-    requestJson<ProjectsListResponse>("/projects"),
+  listProjects: (): Promise<ProjectsListResponse> => requestJson<ProjectsListResponse>("/projects"),
 
   getProject: (projectId: string): Promise<ProjectSummary> =>
     requestJson<ProjectSummary>(`/projects/${encodeURIComponent(projectId)}`),
@@ -157,6 +239,68 @@ export const flaglensApi = {
       Object.keys(payload).length > 0
         ? { method: "POST", body: JSON.stringify(payload) }
         : { method: "POST" },
+    );
+  },
+
+  createAnalyzeJob: (opts?: {
+    projectId?: string;
+    sourceDir?: string;
+    idempotencyKey?: string;
+    signal?: AbortSignal;
+  }): Promise<AnalysisJobResponse> => {
+    const projectId = opts?.projectId;
+    const sourceDir = opts?.sourceDir;
+    const path = withProjectQuery("/jobs/analyze", projectId);
+    const payload: Record<string, string> = {};
+    if (projectId && projectId !== SAMPLE_PROJECT_ID) {
+      payload["project_id"] = projectId;
+    }
+    if (sourceDir) {
+      payload["source_dir"] = sourceDir;
+    }
+    if (opts?.idempotencyKey) {
+      payload["idempotency_key"] = opts.idempotencyKey;
+    }
+    const headers: Record<string, string> = {};
+    if (opts?.idempotencyKey) {
+      headers["Idempotency-Key"] = opts.idempotencyKey;
+    }
+    const init: RequestInit = { method: "POST" };
+    if (Object.keys(payload).length > 0) {
+      init.body = JSON.stringify(payload);
+    }
+    if (Object.keys(headers).length > 0) {
+      init.headers = headers;
+    }
+    if (opts?.signal) {
+      init.signal = opts.signal;
+    }
+    return requestJson<AnalysisJobResponse>(path, init);
+  },
+
+  getJobStatus: (
+    jobId: string,
+    opts?: { projectId?: string; signal?: AbortSignal },
+  ): Promise<AnalysisJobResponse> => {
+    const path = withProjectQuery(`/jobs/${encodeURIComponent(jobId)}`, opts?.projectId, true);
+    return requestJson<AnalysisJobResponse>(
+      path,
+      opts?.signal ? { signal: opts.signal } : undefined,
+    );
+  },
+
+  getJobResults: (
+    jobId: string,
+    opts?: { projectId?: string; signal?: AbortSignal },
+  ): Promise<JobResultsResponse> => {
+    const path = withProjectQuery(
+      `/jobs/${encodeURIComponent(jobId)}/results`,
+      opts?.projectId,
+      true,
+    );
+    return requestJson<JobResultsResponse>(
+      path,
+      opts?.signal ? { signal: opts.signal } : undefined,
     );
   },
 

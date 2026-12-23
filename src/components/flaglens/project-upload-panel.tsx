@@ -22,6 +22,10 @@ import {
   useRisksQuery,
   useUploadProjectMutation,
 } from "@/hooks/use-flaglens";
+import {
+  useAsyncAnalysisJob,
+  type AsyncAnalysisJobController,
+} from "@/hooks/use-async-analysis-job";
 import { ApiError, getErrorMessage } from "@/lib/flaglens-api";
 
 const MAX_CLIENT_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -32,22 +36,23 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function ProjectUploadPanel() {
+export function ProjectUploadPanel({
+  asyncJob: providedAsyncJob,
+}: {
+  asyncJob?: AsyncAnalysisJobController;
+}) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [customProjectName, setCustomProjectName] = useState("");
   const [clientError, setClientError] = useState<string | null>(null);
 
-  const {
-    selectedProjectId,
-    setSelectedProjectId,
-    projects,
-    selectedProject,
-    isUploadedProject,
-  } = useProjectContext();
+  const { selectedProjectId, setSelectedProjectId, projects, selectedProject, isUploadedProject } =
+    useProjectContext();
 
   const uploadMutation = useUploadProjectMutation();
   const analyzeMutation = useAnalyzeMutation();
+  const fallbackAsyncJob = useAsyncAnalysisJob();
+  const asyncJob = providedAsyncJob ?? fallbackAsyncJob;
   const flagsQuery = useFlagsQuery();
   const graphQuery = useGraphQuery();
   const risksQuery = useRisksQuery();
@@ -110,7 +115,8 @@ export function ProjectUploadPanel() {
     uploadMutation.error instanceof ApiError && uploadMutation.error.validationErrors.length > 0
       ? uploadMutation.error.validationErrors
       : [];
-  const uploadErrorText = clientError ?? (uploadMutation.isError ? getErrorMessage(uploadMutation.error) : null);
+  const uploadErrorText =
+    clientError ?? (uploadMutation.isError ? getErrorMessage(uploadMutation.error) : null);
 
   const staticStatus =
     selectedProject?.static_analysis_status ??
@@ -248,10 +254,20 @@ export function ProjectUploadPanel() {
               size="sm"
               variant="outline"
               onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
-              disabled={analyzeMutation.isPending || uploadMutation.isPending}
+              disabled={analyzeMutation.isPending || uploadMutation.isPending || asyncJob.isActive}
             >
               {analyzeMutation.isPending ? <Loader2 className="animate-spin" /> : <Play />}
               {analyzeMutation.isPending ? "Analyzing..." : "Analyze Project"}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => void asyncJob.startAsyncAnalysis(selectedProjectId)}
+              disabled={asyncJob.isActive || analyzeMutation.isPending || uploadMutation.isPending}
+            >
+              {asyncJob.isActive ? <Loader2 className="animate-spin" /> : <Play />}
+              {asyncJob.isActive ? "Running Job..." : "Analyze Async"}
             </Button>
           </div>
         </div>

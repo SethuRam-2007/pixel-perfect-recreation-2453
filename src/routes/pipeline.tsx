@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Loader2, Play, ShieldOff } from "lucide-react";
 
 import { AppShell } from "@/components/flaglens/app-shell";
+import { AsyncJobStatusPanel } from "@/components/flaglens/async-job-panel";
 import { useProjectContext } from "@/components/flaglens/project-context";
 import { ErrorPanel } from "@/components/flaglens/state-panels";
 import { PageHeading, Panel } from "@/components/flaglens/visuals";
@@ -12,6 +13,7 @@ import {
   useGenerateTestsMutation,
   useRunTestsMutation,
 } from "@/hooks/use-flaglens";
+import { useAsyncAnalysisJob } from "@/hooks/use-async-analysis-job";
 
 export const Route = createFileRoute("/pipeline")({
   head: () => ({
@@ -36,6 +38,7 @@ export const Route = createFileRoute("/pipeline")({
 function AnalysisPipelinePage() {
   const { selectedProjectId, selectedProject, isUploadedProject } = useProjectContext();
   const analyzeMutation = useAnalyzeMutation();
+  const asyncJob = useAsyncAnalysisJob();
   const generateTestsMutation = useGenerateTestsMutation();
   const runTestsMutation = useRunTestsMutation();
 
@@ -58,10 +61,20 @@ function AnalysisPipelinePage() {
               type="button"
               size="sm"
               onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
-              disabled={analyzeMutation.isPending}
+              disabled={analyzeMutation.isPending || asyncJob.isActive}
             >
               {analyzeMutation.isPending ? <Loader2 className="animate-spin" /> : <Play />}
               Analyze Project
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => void asyncJob.startAsyncAnalysis(selectedProjectId)}
+              disabled={asyncJob.isActive || analyzeMutation.isPending}
+            >
+              {asyncJob.isActive ? <Loader2 className="animate-spin" /> : <Play />}
+              {asyncJob.isActive ? "Running Job..." : "Analyze Async"}
             </Button>
             {!isUploadedProject ? (
               <>
@@ -94,6 +107,12 @@ function AnalysisPipelinePage() {
             )}
           </div>
         }
+      />
+
+      <AsyncJobStatusPanel
+        controller={asyncJob}
+        projectName={selectedProject?.project_name ?? selectedProjectId}
+        onRetry={() => void asyncJob.startAsyncAnalysis(selectedProjectId)}
       />
 
       {activeError ? (
