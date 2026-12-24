@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 
+import { useOptionalAuthContext } from "@/components/flaglens/auth-context";
 import { flaglensApi, SAMPLE_PROJECT_ID } from "@/lib/flaglens-api";
 import type { ProjectSummary, ProjectsListResponse } from "@/lib/flaglens-types";
 
@@ -22,9 +23,15 @@ const ProjectContext = createContext<ProjectContextValue | null>(null);
 export const projectsQueryKey = ["flaglens", "projects"] as const;
 
 export function ProjectProvider({ children }: { children: ReactNode }) {
+  const auth = useOptionalAuthContext();
+  const isAuthenticated = auth ? auth.isAuthenticated : true;
   const [selectedProjectId, setSelectedProjectIdState] = useState<string>(SAMPLE_PROJECT_ID);
 
   useEffect(() => {
+    if (!isAuthenticated) {
+      setSelectedProjectIdState(SAMPLE_PROJECT_ID);
+      return;
+    }
     try {
       const saved = window.sessionStorage.getItem(STORAGE_KEY);
       if (saved && saved.trim().length > 0) {
@@ -33,11 +40,12 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     } catch {
       // Ignore storage errors in restricted environments.
     }
-  }, []);
+  }, [isAuthenticated]);
 
   const projectsQuery = useQuery<ProjectsListResponse>({
     queryKey: projectsQueryKey,
     queryFn: flaglensApi.listProjects,
+    enabled: isAuthenticated,
     retry: false,
     staleTime: 10_000,
   });

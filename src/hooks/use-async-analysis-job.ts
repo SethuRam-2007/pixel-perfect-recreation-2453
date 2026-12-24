@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
+import { useOptionalAuthContext } from "@/components/flaglens/auth-context";
 import { projectsQueryKey, useProjectContext } from "@/components/flaglens/project-context";
 import { flaglensKeys } from "@/hooks/use-flaglens";
 import {
@@ -68,6 +69,7 @@ export function useAsyncAnalysisJob(
   const timeoutMs = options?.timeoutMs ?? DEFAULT_JOB_POLL_TIMEOUT_MS;
 
   const { selectedProjectId } = useProjectContext();
+  const isAuthenticated = useOptionalAuthContext()?.isAuthenticated ?? true;
   const queryClient = useQueryClient();
 
   const [snapshot, setSnapshot] = useState<AsyncAnalysisJobSnapshot>(() =>
@@ -102,12 +104,26 @@ export function useAsyncAnalysisJob(
 
   const previousProjectRef = useRef(selectedProjectId);
   useEffect(() => {
+    if (!isAuthenticated) {
+      cancelActiveRun();
+      setSnapshot(createIdleSnapshot(selectedProjectId));
+    }
+  }, [isAuthenticated, selectedProjectId, cancelActiveRun]);
+
+  useEffect(() => {
     if (previousProjectRef.current !== selectedProjectId) {
       previousProjectRef.current = selectedProjectId;
       cancelActiveRun();
       setSnapshot(createIdleSnapshot(selectedProjectId));
     }
   }, [selectedProjectId, cancelActiveRun]);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      cancelActiveRun();
+      setSnapshot(createIdleSnapshot(selectedProjectId));
+    }
+  }, [isAuthenticated, selectedProjectId, cancelActiveRun]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -340,6 +356,9 @@ export function useAsyncAnalysisJob(
 
   const startAsyncAnalysis = useCallback(
     async (overrideProjectId?: string) => {
+      if (!isAuthenticated) {
+        return;
+      }
       const targetProjectId = overrideProjectId ?? currentProjectRef.current;
       if (inFlightRef.current) {
         return;
@@ -433,7 +452,7 @@ export function useAsyncAnalysisJob(
         handleFailure(epoch, targetProjectId, error);
       }
     },
-    [applyJobResults, clearPollTimer, handleFailure, isRunCurrent, schedulePoll],
+    [applyJobResults, clearPollTimer, handleFailure, isAuthenticated, isRunCurrent, schedulePoll],
   );
 
   const resetJobState = useCallback(() => {

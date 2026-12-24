@@ -8,12 +8,16 @@ import {
   GitFork,
   Hexagon,
   ListTree,
+  LogOut,
   ScanSearch,
   Sparkles,
+  UserCheck,
   Workflow,
 } from "lucide-react";
 
+import { useOptionalAuthContext } from "@/components/flaglens/auth-context";
 import { useProjectContext } from "@/components/flaglens/project-context";
+import { Button } from "@/components/ui/button";
 import {
   useExplanationsQuery,
   useFlagsQuery,
@@ -73,6 +77,7 @@ function NavItems({ mobile = false }: { mobile?: boolean }) {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const auth = useOptionalAuthContext();
   const { selectedProjectId, selectedProject, projects, setSelectedProjectId, isUploadedProject } =
     useProjectContext();
   const healthQuery = useHealthQuery();
@@ -133,13 +138,32 @@ export function AppShell({ children }: { children: ReactNode }) {
         <nav className="flex-1" aria-label="Main navigation">
           <NavItems />
         </nav>
-        <div className="border-t border-border px-3 pt-4">
+        <div className="border-t border-border px-3 pt-4 space-y-2.5">
+          {auth?.user ? (
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
+                <UserCheck className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                <span className="truncate">{auth.user.username}</span>
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                onClick={() => void auth.logout()}
+                aria-label="Sign out"
+              >
+                <LogOut className="size-3.5" aria-hidden="true" />
+                Sign out
+              </Button>
+            </div>
+          ) : null}
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <span className={cn("size-2 rounded-full", statusDotClass)} />
             <span>{statusLabel}</span>
           </div>
           <p
-            className="mt-2 truncate font-mono text-[10px] text-muted-foreground"
+            className="truncate font-mono text-[10px] text-muted-foreground"
             title={getApiBaseUrl()}
           >
             {getApiBaseUrl()}
@@ -181,6 +205,18 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span>
               {completedStages} / {totalStages} complete
             </span>
+            {auth?.user ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 px-2 text-[11px] lg:hidden"
+                onClick={() => void auth.logout()}
+              >
+                <LogOut className="size-3.5" aria-hidden="true" />
+                Sign out
+              </Button>
+            ) : null}
           </div>
         </header>
 

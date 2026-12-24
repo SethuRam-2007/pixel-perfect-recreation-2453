@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { useOptionalAuthContext } from "@/components/flaglens/auth-context";
 import { projectsQueryKey, useProjectContext } from "@/components/flaglens/project-context";
 import { flaglensApi, isNotFoundError, SAMPLE_PROJECT_ID } from "@/lib/flaglens-api";
 import type {
   AnalyzeResponse,
+  DeleteProjectResponse,
   ExplanationsResponse,
   FlagsResponse,
   GeneratedTestsResponse,
@@ -40,9 +42,8 @@ export function useAnalysisSummaryQuery() {
   return useQuery<AnalyzeResponse | null>({
     queryKey: flaglensKeys.analysis(selectedProjectId),
     queryFn: async () =>
-      queryClient.getQueryData<AnalyzeResponse | null>(
-        flaglensKeys.analysis(selectedProjectId),
-      ) ?? null,
+      queryClient.getQueryData<AnalyzeResponse | null>(flaglensKeys.analysis(selectedProjectId)) ??
+      null,
     enabled: false,
     staleTime: Infinity,
   });
@@ -50,6 +51,7 @@ export function useAnalysisSummaryQuery() {
 
 export function useFlagsQuery() {
   const { selectedProjectId } = useProjectContext();
+  const isAuthenticated = useOptionalAuthContext()?.isAuthenticated ?? true;
   return useQuery<FlagsResponse | null>({
     queryKey: flaglensKeys.flags(selectedProjectId),
     queryFn: async () => {
@@ -62,6 +64,7 @@ export function useFlagsQuery() {
         throw error;
       }
     },
+    enabled: isAuthenticated,
     retry: false,
     staleTime: 30_000,
   });
@@ -69,6 +72,7 @@ export function useFlagsQuery() {
 
 export function useGraphQuery() {
   const { selectedProjectId } = useProjectContext();
+  const isAuthenticated = useOptionalAuthContext()?.isAuthenticated ?? true;
   return useQuery<GraphResponse | null>({
     queryKey: flaglensKeys.graph(selectedProjectId),
     queryFn: async () => {
@@ -81,6 +85,7 @@ export function useGraphQuery() {
         throw error;
       }
     },
+    enabled: isAuthenticated,
     retry: false,
     staleTime: 30_000,
   });
@@ -88,6 +93,7 @@ export function useGraphQuery() {
 
 export function useRisksQuery() {
   const { selectedProjectId } = useProjectContext();
+  const isAuthenticated = useOptionalAuthContext()?.isAuthenticated ?? true;
   return useQuery<RisksResponse | null>({
     queryKey: flaglensKeys.risks(selectedProjectId),
     queryFn: async () => {
@@ -100,6 +106,7 @@ export function useRisksQuery() {
         throw error;
       }
     },
+    enabled: isAuthenticated,
     retry: false,
     staleTime: 30_000,
   });
@@ -121,6 +128,7 @@ export function useGeneratedTestsQuery() {
 
 export function useResultsQuery() {
   const { selectedProjectId } = useProjectContext();
+  const isAuthenticated = useOptionalAuthContext()?.isAuthenticated ?? true;
   return useQuery<VerificationResultsResponse | null>({
     queryKey: flaglensKeys.results(selectedProjectId),
     queryFn: async () => {
@@ -133,6 +141,7 @@ export function useResultsQuery() {
         throw error;
       }
     },
+    enabled: isAuthenticated,
     retry: false,
     staleTime: 30_000,
   });
@@ -140,6 +149,7 @@ export function useResultsQuery() {
 
 export function useExplanationsQuery() {
   const { selectedProjectId } = useProjectContext();
+  const isAuthenticated = useOptionalAuthContext()?.isAuthenticated ?? true;
   return useQuery<ExplanationsResponse | null>({
     queryKey: flaglensKeys.explanations(selectedProjectId),
     queryFn: async () => {
@@ -152,6 +162,7 @@ export function useExplanationsQuery() {
         throw error;
       }
     },
+    enabled: isAuthenticated,
     retry: false,
     staleTime: 30_000,
   });
@@ -204,7 +215,11 @@ export function useUploadProjectMutation() {
 export function useAnalyzeMutation() {
   const { selectedProjectId } = useProjectContext();
   const queryClient = useQueryClient();
-  return useMutation<AnalyzeResponse, Error, { projectId?: string; sourceDir?: string } | undefined>({
+  return useMutation<
+    AnalyzeResponse,
+    Error,
+    { projectId?: string; sourceDir?: string } | undefined
+  >({
     mutationFn: (opts) =>
       flaglensApi.analyze({
         projectId: opts?.projectId ?? selectedProjectId,
@@ -244,7 +259,22 @@ export function useRunTestsMutation() {
     onSuccess: (data) => {
       queryClient.setQueryData(flaglensKeys.results(selectedProjectId), data);
       void queryClient.invalidateQueries({ queryKey: projectsQueryKey });
-      void queryClient.invalidateQueries({ queryKey: flaglensKeys.explanations(selectedProjectId) });
+      void queryClient.invalidateQueries({
+        queryKey: flaglensKeys.explanations(selectedProjectId),
+      });
+    },
+  });
+}
+
+export function useDeleteProjectMutation() {
+  const { setSelectedProjectId } = useProjectContext();
+  const queryClient = useQueryClient();
+  return useMutation<DeleteProjectResponse, Error, string>({
+    mutationFn: (projectId) => flaglensApi.deleteProject(projectId),
+    onSuccess: (_data, projectId) => {
+      setSelectedProjectId(SAMPLE_PROJECT_ID);
+      queryClient.removeQueries({ queryKey: ["flaglens", projectId] });
+      void queryClient.invalidateQueries({ queryKey: projectsQueryKey });
     },
   });
 }

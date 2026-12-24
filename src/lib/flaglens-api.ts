@@ -2,6 +2,10 @@ import type {
   AnalysisJobResponse,
   AnalysisJobStatus,
   AnalyzeResponse,
+  AuthConfigResponse,
+  AuthMeResponse,
+  AuthTokenResponse,
+  DeleteProjectResponse,
   ExplanationsResponse,
   FlagsResponse,
   GeneratedTestsResponse,
@@ -17,6 +21,55 @@ import type {
 
 const DEFAULT_API_BASE_URL = "http://127.0.0.1:8000";
 export const SAMPLE_PROJECT_ID = "sample_app";
+const AUTH_TOKEN_STORAGE_KEY = "flaglens.authToken";
+
+let inMemoryAuthToken: string | null = null;
+const unauthorizedListeners = new Set<(detail: string) => void>();
+
+export function getAuthToken(): string | null {
+  if (typeof window !== "undefined") {
+    try {
+      const stored = window.sessionStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+      if (stored && stored.trim().length > 0) {
+        inMemoryAuthToken = stored;
+        return stored;
+      }
+    } catch {
+      // Fall back to in-memory token if sessionStorage is restricted.
+    }
+  }
+  return inMemoryAuthToken;
+}
+
+export function setAuthToken(token: string | null): void {
+  const cleaned = token && token.trim().length > 0 ? token.trim() : null;
+  inMemoryAuthToken = cleaned;
+  if (typeof window !== "undefined") {
+    try {
+      if (cleaned) {
+        window.sessionStorage.setItem(AUTH_TOKEN_STORAGE_KEY, cleaned);
+      } else {
+        window.sessionStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage errors in restricted environments.
+    }
+  }
+}
+
+export function subscribeUnauthorized(listener: (detail: string) => void): () => void {
+  unauthorizedListeners.add(listener);
+  return () => {
+    unauthorizedListeners.delete(listener);
+  };
+}
+
+function notifyUnauthorized(detail: string): void {
+  setAuthToken(null);
+  for (const listener of unauthorizedListeners) {
+    listener(detail);
+  }
+}
 
 export function getApiBaseUrl(): string {
   const configured = import.meta.env.VITE_API_BASE_URL?.trim();
@@ -170,12 +223,22 @@ function withProjectQuery(path: string, projectId?: string, includeSample = fals
   return `${path}${sep}project_id=${encodeURIComponent(projectId)}`;
 }
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+async function requestJson<T>(
+  path: string,
+  init?: RequestInit,
+  options?: { skipAuth?: boolean; triggerUnauthorized?: boolean },
+): Promise<T> {
   const baseUrl = getApiBaseUrl();
   const url = `${baseUrl}${path.startsWith("/") ? path : `/${path}`}`;
   const headers = new Headers(init?.headers);
   if (init?.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
+  }
+  if (!options?.skipAuth && !headers.has("Authorization")) {
+    const token = getAuthToken();
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
+    }
   }
 
   let response: Response;
@@ -197,6 +260,9 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 
   if (!response.ok) {
     const { detail, validationErrors, jobStatus } = await extractErrorInfo(response);
+    if (response.status === 401 && options?.triggerUnauthorized !== false) {
+      notifyUnauthorized(detail);
+    }
     throw new ApiError(response.status, detail, url, validationErrors, jobStatus);
   }
 
@@ -204,12 +270,59 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const flaglensApi = {
-  getHealth: (): Promise<HealthResponse> => requestJson<HealthResponse>("/health"),
+  getHealth: (): Promise<HealthResponse> =>
+    requestJson<HealthResponse>("/health", undefined, {
+      skipAuth: true,
+      triggerUnauthorized: false,
+    }),
+
+  getAuthConfig: (): Promise<AuthConfigResponse> =>
+    requestJson<AuthConfigResponse>("/auth/config", undefined, {
+      skipAuth: true,
+      triggerUnauthorized: false,
+    }),
+
+  register: (username: string, password: string): Promise<AuthTokenResponse> =>
+    requestJson<AuthTokenResponse>(
+      "/auth/register",
+      {
+        method: "POST",
+        body: JSON.stringify({ username, password }),
+      },
+      { skipAuth: true, triggerUnauthorized: false },
+    ),
+
+  login: (username: string, password: string): Promise<AuthTokenResponse> =>
+    requestJson<AuthTokenResponse>(
+      "/auth/login",
+      {
+        method: "POST",
+        body: JSON.stringify({ username, password }),
+      },
+      { skipAuth: true, triggerUnauthorized: false },
+    ),
+
+  logout: (): Promise<{ status: string; user_id: string }> =>
+    requestJson<{ status: string; user_id: string }>(
+      "/auth/logout",
+      { method: "POST" },
+      { triggerUnauthorized: false },
+    ),
+
+  getMe: (): Promise<AuthMeResponse> =>
+    requestJson<AuthMeResponse>("/auth/me", undefined, {
+      triggerUnauthorized: false,
+    }),
 
   listProjects: (): Promise<ProjectsListResponse> => requestJson<ProjectsListResponse>("/projects"),
 
   getProject: (projectId: string): Promise<ProjectSummary> =>
     requestJson<ProjectSummary>(`/projects/${encodeURIComponent(projectId)}`),
+
+  deleteProject: (projectId: string): Promise<DeleteProjectResponse> =>
+    requestJson<DeleteProjectResponse>(`/projects/${encodeURIComponent(projectId)}`, {
+      method: "DELETE",
+    }),
 
   uploadProject: (file: File, projectName?: string): Promise<UploadProjectResponse> => {
     const formData = new FormData();

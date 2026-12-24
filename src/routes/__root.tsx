@@ -11,6 +11,7 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
+import { AuthGate, AuthProvider } from "../components/flaglens/auth-context";
 import { ProjectProvider } from "../components/flaglens/project-context";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 
@@ -86,7 +87,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "description", content: "Discover risky feature interactions before release." },
       { name: "author", content: "Lovable" },
       { property: "og:title", content: "FlagLens · Feature Interaction Analysis" },
-      { property: "og:description", content: "Discover risky feature interactions before release." },
+      {
+        property: "og:description",
+        content: "Discover risky feature interactions before release.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:site", content: "@Lovable" },
@@ -124,10 +128,14 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <ProjectProvider>
-        {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-        <Outlet />
-      </ProjectProvider>
+      <AuthProvider>
+        <AuthGate>
+          <ProjectProvider>
+            {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+            <Outlet />
+          </ProjectProvider>
+        </AuthGate>
+      </AuthProvider>
     </QueryClientProvider>
   );
 }

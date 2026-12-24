@@ -33,6 +33,7 @@ export interface ProjectEvaluation {
 export interface ProjectSummary {
   project_id: string;
   project_name: string;
+  owner_id?: string | null;
   archive_filename: string | null;
   source_type: ProjectSourceType;
   execution_allowed: boolean;
@@ -61,6 +62,7 @@ export interface ProjectsListResponse {
 export interface UploadProjectResponse {
   project_id: string;
   project_name: string;
+  owner_id?: string | null;
   archive_filename: string;
   source_type: "uploaded";
   upload_status: string;
@@ -314,6 +316,7 @@ export interface AnalysisJobError {
 export interface AnalysisJobResponse {
   job_id: string;
   project_id: string;
+  owner_id?: string | null;
   status: AnalysisJobStatus;
   stage: string | null;
   attempt: number;
@@ -328,4 +331,39 @@ export interface AnalysisJobResponse {
 
 export interface JobResultsResponse extends AnalyzeResponse {
   job_id: string;
+}
+
+export interface AuthUser {
+  user_id: string;
+  username: string;
+}
+
+export interface AuthSessionMeta {
+  sid: string;
+  expires_at: string;
+}
+
+export interface AuthConfigResponse {
+  auth_required: boolean;
+  auth_ready: boolean;
+  registration_enabled: boolean;
+  session_ttl_seconds: number;
+}
+
+export interface AuthTokenResponse {
+  access_token: string;
+  token_type: "bearer";
+  expires_in: number;
+  expires_at: string;
+  user: AuthUser;
+}
+
+export interface AuthMeResponse {
+  user: AuthUser;
+  session: AuthSessionMeta;
+}
+
+export interface DeleteProjectResponse {
+  status: string;
+  project_id: string;
 }

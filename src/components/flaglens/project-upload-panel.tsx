@@ -7,6 +7,7 @@ import {
   Loader2,
   Play,
   ShieldCheck,
+  Trash2,
   Upload,
 } from "lucide-react";
 
@@ -17,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   useAnalyzeMutation,
+  useDeleteProjectMutation,
   useFlagsQuery,
   useGraphQuery,
   useRisksQuery,
@@ -51,6 +53,7 @@ export function ProjectUploadPanel({
 
   const uploadMutation = useUploadProjectMutation();
   const analyzeMutation = useAnalyzeMutation();
+  const deleteMutation = useDeleteProjectMutation();
   const fallbackAsyncJob = useAsyncAnalysisJob();
   const asyncJob = providedAsyncJob ?? fallbackAsyncJob;
   const flagsQuery = useFlagsQuery();
@@ -346,7 +349,22 @@ export function ProjectUploadPanel({
               {risksQuery.data ? ` · ${riskyCount} risky pair(s)` : ""}
             </span>
             {isUploadedProject ? (
-              <span className="font-mono text-[10px] text-primary">No code executed</span>
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-[10px] text-primary">No code executed</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-[11px] text-danger hover:text-danger"
+                  disabled={
+                    deleteMutation.isPending || asyncJob.isActive || analyzeMutation.isPending
+                  }
+                  onClick={() => deleteMutation.mutate(selectedProjectId)}
+                >
+                  <Trash2 className="size-3.5" aria-hidden="true" />
+                  Delete
+                </Button>
+              </div>
             ) : null}
           </div>
         </div>
