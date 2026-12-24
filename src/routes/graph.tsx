@@ -55,9 +55,7 @@ function DependencyGraphPage() {
   const analyzeMutation = useAnalyzeMutation();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
-  const [nodeKindFilter, setNodeKindFilter] = useState<"all" | "flag" | "function" | "file">(
-    "all",
-  );
+  const [nodeKindFilter, setNodeKindFilter] = useState<"all" | "flag" | "function" | "file">("all");
   const [edgeRelationFilter, setEdgeRelationFilter] = useState<
     "all" | "checks" | "calls" | "defined_in"
   >("all");
@@ -96,9 +94,7 @@ function DependencyGraphPage() {
     const orchestratorIds = Array.from(callerCounts.entries())
       .sort((a, b) => b[1] - a[1])
       .map(([id]) => id);
-    const primaryOrchestrator = orchestratorIds[0]
-      ? nodesById.get(orchestratorIds[0])
-      : undefined;
+    const primaryOrchestrator = orchestratorIds[0] ? nodesById.get(orchestratorIds[0]) : undefined;
 
     const flaggedFnKeys = new Set(
       flagEntryPairs.map((pair) => `${pair.fn.file ?? ""}:${pair.fn.label}`),
@@ -155,7 +151,8 @@ function DependencyGraphPage() {
       return {
         type: "node",
         id: node.id,
-        kind: node.kind === "flag" ? "Feature flag" : node.kind === "function" ? "Function" : "File",
+        kind:
+          node.kind === "flag" ? "Feature flag" : node.kind === "function" ? "Function" : "File",
         label: node.kind === "function" ? `${node.label}()` : node.label,
         ...(node.file ? { file: node.file } : {}),
       };
@@ -339,9 +336,7 @@ function DependencyGraphPage() {
                     </h2>
                     {activeSelection.type === "shared" ? (
                       <div className="mt-2 space-y-2 text-[11px] text-muted-foreground">
-                        <p>
-                          Used across {activeSelection.variable.functions.length} functions:
-                        </p>
+                        <p>Used across {activeSelection.variable.functions.length} functions:</p>
                         <ul className="space-y-1 font-mono text-[10px] text-foreground">
                           {activeSelection.variable.functions.map((fn) => (
                             <li key={`${fn.file}:${fn.name}`}>
@@ -355,7 +350,9 @@ function DependencyGraphPage() {
                         {activeSelection.file ? (
                           <p>
                             Source:{" "}
-                            <span className="font-mono text-foreground">{activeSelection.file}</span>
+                            <span className="font-mono text-foreground">
+                              {activeSelection.file}
+                            </span>
                           </p>
                         ) : null}
                         <p>

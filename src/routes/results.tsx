@@ -140,9 +140,7 @@ function VerificationResultsPage() {
   const selectedResult =
     results.find((item) => item.test_name === selectedTestName) ?? defaultSelected;
 
-  const confirmedFailure = results.find(
-    (item) => item.verification_status === "CONFIRMED_FAILURE",
-  );
+  const confirmedFailure = results.find((item) => item.verification_status === "CONFIRMED_FAILURE");
 
   const handleGenerateAndRun = () => {
     generateTestsMutation.mutate(undefined, {
@@ -408,9 +406,7 @@ function VerificationResultsPage() {
                   Flags: <span className="text-foreground">{selectedResult.flags.join(", ")}</span>{" "}
                   | App Status:{" "}
                   <span
-                    className={
-                      selectedResult.status === "FAIL" ? "text-danger" : "text-success"
-                    }
+                    className={selectedResult.status === "FAIL" ? "text-danger" : "text-success"}
                   >
                     {selectedResult.status}
                   </span>{" "}

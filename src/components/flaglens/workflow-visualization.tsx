@@ -38,9 +38,7 @@ export function WorkflowVisualization({ variant }: { variant: "dashboard" | "arc
   const generatedTestsData = generatedTestsQuery.data;
   const resultsData = resultsQuery.data;
   const explanationsData = explanationsQuery.data;
-  const analysisComplete = Boolean(
-    analysisQuery.data || (flagsData && graphData && risksData),
-  );
+  const analysisComplete = Boolean(analysisQuery.data || (flagsData && graphData && risksData));
 
   const stages: StageItem[] = [
     {
@@ -102,11 +100,7 @@ export function WorkflowVisualization({ variant }: { variant: "dashboard" | "arc
         : resultsData?.summary
           ? `${resultsData.summary.passed} pass · ${resultsData.summary.confirmed_failures} confirmed fail`
           : "Run POST /run-tests",
-      status: isUploadedProject
-        ? "disabled"
-        : resultsData?.summary
-          ? "complete"
-          : "pending",
+      status: isUploadedProject ? "disabled" : resultsData?.summary ? "complete" : "pending",
       to: "/results",
     },
     {
@@ -135,9 +129,7 @@ export function WorkflowVisualization({ variant }: { variant: "dashboard" | "arc
       />
       <ol
         className={
-          compact
-            ? "grid gap-2 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7"
-            : "mx-auto max-w-3xl"
+          compact ? "grid gap-2 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7" : "mx-auto max-w-3xl"
         }
       >
         {stages.map((stage, index) => {
@@ -168,7 +160,10 @@ export function WorkflowVisualization({ variant }: { variant: "dashboard" | "arc
                   {completed ? "Complete" : disabled ? "Static Only" : "Pending"}
                 </span>
                 {compact ? null : (
-                  <ArrowRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <ArrowRight
+                    className="size-4 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
                 )}
               </Link>
               {!compact && index < stages.length - 1 ? (

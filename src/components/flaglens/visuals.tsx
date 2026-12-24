@@ -1,10 +1,5 @@
 import type { ReactNode } from "react";
-import {
-  ArrowDownRight,
-  ArrowUpRight,
-  CircleHelp,
-  type LucideIcon,
-} from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, CircleHelp, type LucideIcon } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -23,7 +18,9 @@ export function PageHeading({
   return (
     <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
-        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-primary">{eyebrow}</p>
+        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-primary">
+          {eyebrow}
+        </p>
         <h1 className="text-2xl font-semibold text-foreground sm:text-3xl">{title}</h1>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{description}</p>
       </div>
@@ -78,15 +75,29 @@ export function MetricTile({
     <section className="min-w-0 border border-border bg-card px-4 py-4 sm:px-5">
       <div className="flex items-start justify-between gap-3">
         <p className="text-xs font-medium text-muted-foreground">{label}</p>
-        <span className={cn("inline-flex size-8 shrink-0 items-center justify-center rounded-md", toneClass)}>
+        <span
+          className={cn(
+            "inline-flex size-8 shrink-0 items-center justify-center rounded-md",
+            toneClass,
+          )}
+        >
           <Icon className="size-4" aria-hidden="true" />
         </span>
       </div>
       <div className="mt-3 flex items-end justify-between gap-2">
         <p className="text-2xl font-semibold tabular-nums text-foreground">{value}</p>
         {trend ? (
-          <span className={cn("inline-flex items-center gap-1 text-[11px]", trend === "up" ? "text-success" : "text-warning")}>
-            {trend === "up" ? <ArrowUpRight className="size-3" /> : <ArrowDownRight className="size-3" />}
+          <span
+            className={cn(
+              "inline-flex items-center gap-1 text-[11px]",
+              trend === "up" ? "text-success" : "text-warning",
+            )}
+          >
+            {trend === "up" ? (
+              <ArrowUpRight className="size-3" />
+            ) : (
+              <ArrowDownRight className="size-3" />
+            )}
             live
           </span>
         ) : null}
@@ -96,7 +107,18 @@ export function MetricTile({
   );
 }
 
-export function StatusPill({ status }: { status: "High risk" | "Safe" | "PASS" | "FAILED" | "Potential risk" | "Confirmed" | "No conflict detected" }) {
+export function StatusPill({
+  status,
+}: {
+  status:
+    | "High risk"
+    | "Safe"
+    | "PASS"
+    | "FAILED"
+    | "Potential risk"
+    | "Confirmed"
+    | "No conflict detected";
+}) {
   const styles = {
     "High risk": "border-danger/30 bg-danger/10 text-danger",
     FAILED: "border-danger/30 bg-danger/10 text-danger",
@@ -107,7 +129,14 @@ export function StatusPill({ status }: { status: "High risk" | "Safe" | "PASS" |
     "No conflict detected": "border-success/30 bg-success/10 text-success",
   }[status];
 
-  return <Badge variant="outline" className={cn("rounded-sm px-2 py-1 text-[10px] font-semibold", styles)}>{status}</Badge>;
+  return (
+    <Badge
+      variant="outline"
+      className={cn("rounded-sm px-2 py-1 text-[10px] font-semibold", styles)}
+    >
+      {status}
+    </Badge>
+  );
 }
 
 export function RiskMeter({ score, compact = false }: { score: number; compact?: boolean }) {
@@ -116,12 +145,29 @@ export function RiskMeter({ score, compact = false }: { score: number; compact?:
     <div className={cn("min-w-0", compact ? "w-24" : "w-full")}>
       <div className="mb-2 flex items-center justify-between gap-2">
         {!compact ? <span className="text-xs text-muted-foreground">Risk score</span> : null}
-        <span className={cn("font-semibold tabular-nums", compact ? "text-xs" : "text-sm", score >= 80 ? "text-danger" : score >= 40 ? "text-warning" : "text-success")}>
-          {score}<span className="font-normal text-muted-foreground"> / 100</span>
+        <span
+          className={cn(
+            "font-semibold tabular-nums",
+            compact ? "text-xs" : "text-sm",
+            score >= 80 ? "text-danger" : score >= 40 ? "text-warning" : "text-success",
+          )}
+        >
+          {score}
+          <span className="font-normal text-muted-foreground"> / 100</span>
         </span>
       </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="meter" aria-label="Risk score" aria-valuemin={0} aria-valuemax={100} aria-valuenow={score}>
-        <div className={cn("h-full rounded-full transition-[width] duration-500", tone)} style={{ width: `${score}%` }} />
+      <div
+        className="h-1.5 overflow-hidden rounded-full bg-muted"
+        role="meter"
+        aria-label="Risk score"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={score}
+      >
+        <div
+          className={cn("h-full rounded-full transition-[width] duration-500", tone)}
+          style={{ width: `${score}%` }}
+        />
       </div>
     </div>
   );

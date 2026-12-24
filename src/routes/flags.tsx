@@ -202,13 +202,8 @@ function FeatureDiscoveryPage() {
           )}
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-[11px] text-muted-foreground">
-            <span>
-              Discovery complete · {totalFlags} unique flags from GET /flags
-            </span>
-            <Link
-              to="/graph"
-              className="inline-flex items-center gap-1.5 font-medium text-primary"
-            >
+            <span>Discovery complete · {totalFlags} unique flags from GET /flags</span>
+            <Link to="/graph" className="inline-flex items-center gap-1.5 font-medium text-primary">
               Continue to dependency analysis <ArrowRight className="size-3.5" />
             </Link>
           </div>

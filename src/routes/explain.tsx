@@ -17,14 +17,12 @@ export const Route = createFileRoute("/explain")({
       { title: "Explanation · FlagLens" },
       {
         name: "description",
-        content:
-          "Read human-readable explanations and evidence highlights from GET /explanations.",
+        content: "Read human-readable explanations and evidence highlights from GET /explanations.",
       },
       { property: "og:title", content: "Explanation · FlagLens" },
       {
         property: "og:description",
-        content:
-          "Read human-readable explanations and evidence highlights from GET /explanations.",
+        content: "Read human-readable explanations and evidence highlights from GET /explanations.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

@@ -1,10 +1,24 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, BookOpenCheck, FileCode2, Loader2, Play, ShieldOff, Sparkles } from "lucide-react";
+import {
+  ArrowRight,
+  BookOpenCheck,
+  FileCode2,
+  Loader2,
+  Play,
+  ShieldOff,
+  Sparkles,
+} from "lucide-react";
 
 import { AppShell } from "@/components/flaglens/app-shell";
 import { useProjectContext } from "@/components/flaglens/project-context";
 import { EmptyPanel, ErrorPanel, LoadingPanel } from "@/components/flaglens/state-panels";
-import { MetricTile, PageHeading, Panel, SectionHeading, StatusPill } from "@/components/flaglens/visuals";
+import {
+  MetricTile,
+  PageHeading,
+  Panel,
+  SectionHeading,
+  StatusPill,
+} from "@/components/flaglens/visuals";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,12 +35,14 @@ export const Route = createFileRoute("/tests")({
       { title: "Test generation · FlagLens" },
       {
         name: "description",
-        content: "Generate targeted interaction and baseline pytest suites for the trusted sample app.",
+        content:
+          "Generate targeted interaction and baseline pytest suites for the trusted sample app.",
       },
       { property: "og:title", content: "Test generation · FlagLens" },
       {
         property: "og:description",
-        content: "Generate targeted interaction and baseline pytest suites for the trusted sample app.",
+        content:
+          "Generate targeted interaction and baseline pytest suites for the trusted sample app.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -57,8 +73,7 @@ function TestGenerationPage() {
   };
 
   if (isUploadedProject) {
-    const staticDone =
-      selectedProject?.static_analysis_status === "Completed" || Boolean(risks);
+    const staticDone = selectedProject?.static_analysis_status === "Completed" || Boolean(risks);
     return (
       <AppShell>
         <PageHeading
@@ -178,7 +193,10 @@ function TestGenerationPage() {
       ) : null}
 
       {generateTestsMutation.isPending ? (
-        <LoadingPanel title="Generating targeted pytest cases via POST /generate-tests..." rows={5} />
+        <LoadingPanel
+          title="Generating targeted pytest cases via POST /generate-tests..."
+          rows={5}
+        />
       ) : !generated ? (
         <EmptyPanel
           title="No tests generated in this session yet"

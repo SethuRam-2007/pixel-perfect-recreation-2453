@@ -1,6 +1,14 @@
 import { useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { AlertTriangle, ArrowRight, Info, ListTree, Loader2, Play, ShieldAlert } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Info,
+  ListTree,
+  Loader2,
+  Play,
+  ShieldAlert,
+} from "lucide-react";
 
 import { AppShell } from "@/components/flaglens/app-shell";
 import { useProjectContext } from "@/components/flaglens/project-context";
@@ -15,11 +23,7 @@ import {
 } from "@/components/flaglens/visuals";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  useAnalyzeMutation,
-  useGenerateTestsMutation,
-  useRisksQuery,
-} from "@/hooks/use-flaglens";
+import { useAnalyzeMutation, useGenerateTestsMutation, useRisksQuery } from "@/hooks/use-flaglens";
 import type { RiskInteraction } from "@/lib/flaglens-types";
 
 export const Route = createFileRoute("/risks")({
@@ -58,8 +62,7 @@ function RiskAnalysisPage() {
 
   const risksData = risksQuery.data;
   const risks = risksData?.risks ?? [];
-  const selectedRisk =
-    risks.find((item) => item.pair_id === selectedPairId) ?? risks[0] ?? null;
+  const selectedRisk = risks.find((item) => item.pair_id === selectedPairId) ?? risks[0] ?? null;
 
   const warnings = risksData?.warnings ?? [];
   const limitations = risksData?.limitations ?? [];
@@ -318,7 +321,10 @@ function RiskAnalysisPage() {
                         value: selectedRisk.score_breakdown.exception_path,
                       },
                     ].map((item) => (
-                      <div key={item.label} className="border border-border bg-background px-3 py-2.5">
+                      <div
+                        key={item.label}
+                        className="border border-border bg-background px-3 py-2.5"
+                      >
                         <p className="text-[10px] text-muted-foreground">{item.label}</p>
                         <p className="mt-1 font-mono text-sm font-semibold text-foreground">
                           +{item.value} pts
@@ -330,7 +336,10 @@ function RiskAnalysisPage() {
                   {selectedRisk.evidence.length > 0 ? (
                     <div className="space-y-3">
                       {selectedRisk.evidence.map((ev) => (
-                        <div key={ev.evidence_id} className="border border-border bg-background p-4">
+                        <div
+                          key={ev.evidence_id}
+                          className="border border-border bg-background p-4"
+                        >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
                               <Badge variant="outline" className="font-mono text-[10px]">
