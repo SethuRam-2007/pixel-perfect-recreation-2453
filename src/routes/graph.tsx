@@ -1,10 +1,15 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, Loader2, Minus, Play, Plus, RotateCcw } from "lucide-react";
 
 import { AppShell } from "@/components/flaglens/app-shell";
 import { useProjectContext } from "@/components/flaglens/project-context";
-import { EmptyPanel, ErrorPanel, LoadingPanel } from "@/components/flaglens/state-panels";
+import {
+  EmptyPanel,
+  ErrorPanel,
+  LoadingPanel,
+  NoProjectSelectedPanel,
+} from "@/components/flaglens/state-panels";
 import { PageHeading, Panel, SectionHeading } from "@/components/flaglens/visuals";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -50,7 +55,8 @@ type SelectionItem =
     };
 
 function DependencyGraphPage() {
-  const { selectedProjectId, selectedProject } = useProjectContext();
+  const { selectedProjectId, selectedProject, hasSelectedProject, selectSampleProject } =
+    useProjectContext();
   const graphQuery = useGraphQuery();
   const analyzeMutation = useAnalyzeMutation();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -60,7 +66,14 @@ function DependencyGraphPage() {
     "all" | "checks" | "calls" | "defined_in"
   >("all");
 
-  const graph = graphQuery.data;
+  useEffect(() => {
+    setSelectedId(null);
+    setZoom(1);
+    setNodeKindFilter("all");
+    setEdgeRelationFilter("all");
+  }, [selectedProjectId]);
+
+  const graph = hasSelectedProject ? graphQuery.data : null;
 
   const derived = useMemo(() => {
     if (!graph) return null;
@@ -103,10 +116,7 @@ function DependencyGraphPage() {
       variable.functions.some((fn) => flaggedFnKeys.has(`${fn.file}:${fn.name}`)),
     );
 
-    const primarySharedVar =
-      sharedWithFlags.find((v) => v.name === "payment_token") ??
-      sharedWithFlags[0] ??
-      graph.shared_variables[0];
+    const primarySharedVar = sharedWithFlags[0] ?? graph.shared_variables[0];
 
     return {
       nodesById,
@@ -186,7 +196,7 @@ function DependencyGraphPage() {
   return (
     <AppShell>
       <PageHeading
-        eyebrow={`Stage 2 / dependency analysis · ${selectedProject?.project_name ?? selectedProjectId}`}
+        eyebrow={`Stage 2 / dependency analysis · ${selectedProject?.project_name ?? selectedProjectId ?? "No project selected"}`}
         title="Dependency graph"
         description="Explore actual feature flags, function call paths, source files, and shared variables returned by GET /graph."
         actions={
@@ -194,8 +204,12 @@ function DependencyGraphPage() {
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
-            disabled={analyzeMutation.isPending}
+            onClick={() => {
+              if (selectedProjectId) {
+                analyzeMutation.mutate({ projectId: selectedProjectId });
+              }
+            }}
+            disabled={!selectedProjectId || analyzeMutation.isPending}
           >
             {analyzeMutation.isPending ? <Loader2 className="animate-spin" /> : <Play />}
             Rebuild Graph
@@ -203,7 +217,9 @@ function DependencyGraphPage() {
         }
       />
 
-      {graphQuery.isLoading ? (
+      {!hasSelectedProject ? (
+        <NoProjectSelectedPanel showWorkspaceLink onLoadSample={selectSampleProject} />
+      ) : graphQuery.isLoading ? (
         <LoadingPanel title="Fetching dependency graph from GET /graph..." rows={5} />
       ) : graphQuery.isError ? (
         <ErrorPanel
@@ -220,8 +236,12 @@ function DependencyGraphPage() {
             <Button
               type="button"
               size="sm"
-              onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
-              disabled={analyzeMutation.isPending}
+              onClick={() => {
+                if (selectedProjectId) {
+                  analyzeMutation.mutate({ projectId: selectedProjectId });
+                }
+              }}
+              disabled={!selectedProjectId || analyzeMutation.isPending}
             >
               <Play />
               Analyze Project

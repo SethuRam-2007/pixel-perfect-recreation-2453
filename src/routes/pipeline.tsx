@@ -4,7 +4,7 @@ import { Loader2, Play, ShieldOff } from "lucide-react";
 import { AppShell } from "@/components/flaglens/app-shell";
 import { AsyncJobStatusPanel } from "@/components/flaglens/async-job-panel";
 import { useProjectContext } from "@/components/flaglens/project-context";
-import { ErrorPanel } from "@/components/flaglens/state-panels";
+import { ErrorPanel, NoProjectSelectedPanel } from "@/components/flaglens/state-panels";
 import { PageHeading, Panel } from "@/components/flaglens/visuals";
 import { WorkflowVisualization } from "@/components/flaglens/workflow-visualization";
 import { Button } from "@/components/ui/button";
@@ -36,7 +36,14 @@ export const Route = createFileRoute("/pipeline")({
 });
 
 function AnalysisPipelinePage() {
-  const { selectedProjectId, selectedProject, isUploadedProject } = useProjectContext();
+  const {
+    selectedProjectId,
+    selectedProject,
+    hasSelectedProject,
+    isSampleProject,
+    isUploadedProject,
+    selectSampleProject,
+  } = useProjectContext();
   const analyzeMutation = useAnalyzeMutation();
   const asyncJob = useAsyncAnalysisJob();
   const generateTestsMutation = useGenerateTestsMutation();
@@ -48,20 +55,26 @@ function AnalysisPipelinePage() {
   return (
     <AppShell>
       <PageHeading
-        eyebrow={`System architecture / source analysis · ${selectedProject?.project_name ?? selectedProjectId}`}
+        eyebrow={`System architecture / source analysis · ${selectedProject?.project_name ?? selectedProjectId ?? "No project selected"}`}
         title="Analysis Pipeline"
         description={
-          isUploadedProject
-            ? "Uploaded projects execute static AST discovery, dependency graphing, risk scoring, and explanation generation without running untrusted code."
-            : "Execute and inspect each stage of the FlagLens pipeline from source discovery through verification and explainability."
+          !hasSelectedProject
+            ? "Select or upload a Python project to inspect live pipeline stages from AST discovery through explanation."
+            : isUploadedProject
+              ? "Uploaded projects execute static AST discovery, dependency graphing, risk scoring, and explanation generation without running untrusted code."
+              : "Execute and inspect each stage of the FlagLens pipeline from source discovery through verification and explainability."
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
               size="sm"
-              onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
-              disabled={analyzeMutation.isPending || asyncJob.isActive}
+              onClick={() => {
+                if (selectedProjectId) {
+                  analyzeMutation.mutate({ projectId: selectedProjectId });
+                }
+              }}
+              disabled={!selectedProjectId || analyzeMutation.isPending || asyncJob.isActive}
             >
               {analyzeMutation.isPending ? <Loader2 className="animate-spin" /> : <Play />}
               Analyze Project
@@ -70,13 +83,17 @@ function AnalysisPipelinePage() {
               type="button"
               size="sm"
               variant="secondary"
-              onClick={() => void asyncJob.startAsyncAnalysis(selectedProjectId)}
-              disabled={asyncJob.isActive || analyzeMutation.isPending}
+              onClick={() => {
+                if (selectedProjectId) {
+                  void asyncJob.startAsyncAnalysis(selectedProjectId);
+                }
+              }}
+              disabled={!selectedProjectId || asyncJob.isActive || analyzeMutation.isPending}
             >
               {asyncJob.isActive ? <Loader2 className="animate-spin" /> : <Play />}
               {asyncJob.isActive ? "Running Job..." : "Analyze Async"}
             </Button>
-            {!isUploadedProject ? (
+            {isSampleProject ? (
               <>
                 <Button
                   type="button"
@@ -99,29 +116,39 @@ function AnalysisPipelinePage() {
                   Execute Tests
                 </Button>
               </>
-            ) : (
+            ) : isUploadedProject ? (
               <span className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-muted/40 px-2.5 py-1.5 font-mono text-[10px] text-muted-foreground">
                 <ShieldOff className="size-3.5" aria-hidden="true" />
                 Runtime execution disabled for uploads
               </span>
-            )}
+            ) : null}
           </div>
         }
       />
 
+      {!hasSelectedProject ? (
+        <div className="mb-5">
+          <NoProjectSelectedPanel showWorkspaceLink onLoadSample={selectSampleProject} />
+        </div>
+      ) : null}
+
       <AsyncJobStatusPanel
         controller={asyncJob}
-        projectName={selectedProject?.project_name ?? selectedProjectId}
-        onRetry={() => void asyncJob.startAsyncAnalysis(selectedProjectId)}
+        projectName={selectedProject?.project_name ?? selectedProjectId ?? "No project selected"}
+        onRetry={() => {
+          if (selectedProjectId) {
+            void asyncJob.startAsyncAnalysis(selectedProjectId);
+          }
+        }}
       />
 
-      {activeError ? (
+      {activeError && hasSelectedProject ? (
         <div className="mb-4">
           <ErrorPanel title="Pipeline action failed" error={activeError} />
         </div>
       ) : null}
 
-      {runTestsMutation.isSuccess && runTestsMutation.data.summary ? (
+      {runTestsMutation.isSuccess && isSampleProject && runTestsMutation.data.summary ? (
         <Panel className="mb-4 border-success/30 bg-success/5 px-4 py-3 text-xs text-foreground">
           Executed {runTestsMutation.data.summary.total} tests:{" "}
           {runTestsMutation.data.summary.passed} baseline pass,{" "}

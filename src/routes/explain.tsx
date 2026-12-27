@@ -1,10 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, Lightbulb, Loader2, Play } from "lucide-react";
 
 import { AppShell } from "@/components/flaglens/app-shell";
 import { useProjectContext } from "@/components/flaglens/project-context";
-import { EmptyPanel, ErrorPanel, LoadingPanel } from "@/components/flaglens/state-panels";
+import {
+  EmptyPanel,
+  ErrorPanel,
+  LoadingPanel,
+  NoProjectSelectedPanel,
+} from "@/components/flaglens/state-panels";
 import { PageHeading, Panel, SectionHeading, StatusPill } from "@/components/flaglens/visuals";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -38,24 +43,36 @@ function toPillStatus(item: ExplanationItem) {
 }
 
 function ExplanationPage() {
-  const { selectedProjectId, selectedProject, isUploadedProject } = useProjectContext();
+  const {
+    selectedProjectId,
+    selectedProject,
+    hasSelectedProject,
+    isUploadedProject,
+    selectSampleProject,
+  } = useProjectContext();
   const explanationsQuery = useExplanationsQuery();
   const analyzeMutation = useAnalyzeMutation();
   const [selectedPairId, setSelectedPairId] = useState<string | null>(null);
 
-  const report = explanationsQuery.data;
+  useEffect(() => {
+    setSelectedPairId(null);
+  }, [selectedProjectId]);
+
+  const report = hasSelectedProject ? explanationsQuery.data : null;
   const items = report?.explanations ?? [];
   const selected = items.find((item) => item.pair_id === selectedPairId) ?? items[0] ?? null;
 
   return (
     <AppShell>
       <PageHeading
-        eyebrow={`Stage 6 / explainability · ${selectedProject?.project_name ?? selectedProjectId}`}
+        eyebrow={`Stage 6 / explainability · ${selectedProject?.project_name ?? selectedProjectId ?? "No project selected"}`}
         title="Analysis explanation"
         description={
-          isUploadedProject
-            ? "Human-readable root-cause explanations grounded strictly in static AST and dependency evidence (runtime verification not executed)."
-            : "Human-readable root-cause explanations combining static risk evidence and runtime verification results from GET /explanations."
+          !hasSelectedProject
+            ? "Select or upload a Python project to inspect evidence-backed interaction explanations."
+            : isUploadedProject
+              ? "Human-readable root-cause explanations grounded strictly in static AST and dependency evidence (runtime verification not executed)."
+              : "Human-readable root-cause explanations combining static risk evidence and runtime verification results from GET /explanations."
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -63,8 +80,12 @@ function ExplanationPage() {
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
-              disabled={analyzeMutation.isPending}
+              onClick={() => {
+                if (selectedProjectId) {
+                  analyzeMutation.mutate({ projectId: selectedProjectId });
+                }
+              }}
+              disabled={!selectedProjectId || analyzeMutation.isPending}
             >
               {analyzeMutation.isPending ? <Loader2 className="animate-spin" /> : <Play />}
               Analyze Project
@@ -78,7 +99,9 @@ function ExplanationPage() {
         }
       />
 
-      {explanationsQuery.isLoading ? (
+      {!hasSelectedProject ? (
+        <NoProjectSelectedPanel showWorkspaceLink onLoadSample={selectSampleProject} />
+      ) : explanationsQuery.isLoading ? (
         <LoadingPanel title="Loading risk explanations from GET /explanations..." rows={5} />
       ) : explanationsQuery.isError ? (
         <ErrorPanel
@@ -95,8 +118,12 @@ function ExplanationPage() {
             <Button
               type="button"
               size="sm"
-              onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
-              disabled={analyzeMutation.isPending}
+              onClick={() => {
+                if (selectedProjectId) {
+                  analyzeMutation.mutate({ projectId: selectedProjectId });
+                }
+              }}
+              disabled={!selectedProjectId || analyzeMutation.isPending}
             >
               <Play />
               Analyze Project

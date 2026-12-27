@@ -17,7 +17,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 function AuthenticatedWorkbench() {
   const { user, logout } = useAuthContext();
-  const { projects, selectedProjectId } = useProjectContext();
+  const { projects, selectedProjectId, selectSampleProject } = useProjectContext();
   const asyncJob = useAsyncAnalysisJob({
     pollIntervalMs: 15,
     maxPollAttempts: 10,
@@ -28,13 +28,27 @@ function AuthenticatedWorkbench() {
     <div>
       <span data-testid="signed-in-user">{user?.username}</span>
       <span data-testid="project-count">{projects.length}</span>
-      <button type="button" onClick={() => void asyncJob.startAsyncAnalysis(selectedProjectId)}>
+      <span data-testid="active-project">{selectedProjectId ?? "none"}</span>
+      <button type="button" onClick={selectSampleProject}>
+        Select Sample
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          if (selectedProjectId) {
+            void asyncJob.startAsyncAnalysis(selectedProjectId);
+          }
+        }}
+      >
         Analyze Async
       </button>
       <button type="button" onClick={() => void logout()}>
         Sign out
       </button>
-      <AsyncJobStatusPanel controller={asyncJob} projectName={selectedProjectId} />
+      <AsyncJobStatusPanel
+        controller={asyncJob}
+        projectName={selectedProjectId ?? "No project selected"}
+      />
     </div>
   );
 }
@@ -197,6 +211,7 @@ describe("Frontend authentication & session expiration", () => {
       expect(screen.getByTestId("signed-in-user")).toHaveTextContent("alice_dev");
     });
 
+    fireEvent.click(screen.getByRole("button", { name: "Select Sample" }));
     fireEvent.click(screen.getByRole("button", { name: "Analyze Async" }));
 
     await waitFor(() => {

@@ -74,18 +74,26 @@ function AsyncHarness({ options }: { options?: UseAsyncAnalysisJobOptions }) {
 
   return (
     <div>
-      <span data-testid="active-project">{selectedProjectId}</span>
+      <span data-testid="active-project">{selectedProjectId ?? "none"}</span>
       <button
         type="button"
-        onClick={() => void asyncJob.startAsyncAnalysis(selectedProjectId)}
-        disabled={asyncJob.isActive}
+        onClick={() => {
+          if (selectedProjectId) {
+            void asyncJob.startAsyncAnalysis(selectedProjectId);
+          }
+        }}
+        disabled={!selectedProjectId || asyncJob.isActive}
       >
         Analyze Async
       </button>
       <button
         type="button"
-        onClick={() => syncMutation.mutate({ projectId: selectedProjectId })}
-        disabled={syncMutation.isPending}
+        onClick={() => {
+          if (selectedProjectId) {
+            syncMutation.mutate({ projectId: selectedProjectId });
+          }
+        }}
+        disabled={!selectedProjectId || syncMutation.isPending}
       >
         Analyze Project
       </button>
@@ -97,14 +105,19 @@ function AsyncHarness({ options }: { options?: UseAsyncAnalysisJobOptions }) {
       ) : null}
       <AsyncJobStatusPanel
         controller={asyncJob}
-        projectName={selectedProjectId}
-        onRetry={() => void asyncJob.startAsyncAnalysis(selectedProjectId)}
+        projectName={selectedProjectId ?? "none"}
+        onRetry={() => {
+          if (selectedProjectId) {
+            void asyncJob.startAsyncAnalysis(selectedProjectId);
+          }
+        }}
       />
     </div>
   );
 }
 
 function renderHarness(options?: UseAsyncAnalysisJobOptions) {
+  window.sessionStorage.setItem("flaglens.selectedProjectId", SAMPLE_PROJECT_ID);
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });

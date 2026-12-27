@@ -11,7 +11,12 @@ import {
 
 import { AppShell } from "@/components/flaglens/app-shell";
 import { useProjectContext } from "@/components/flaglens/project-context";
-import { EmptyPanel, ErrorPanel, LoadingPanel } from "@/components/flaglens/state-panels";
+import {
+  EmptyPanel,
+  ErrorPanel,
+  LoadingPanel,
+  NoProjectSelectedPanel,
+} from "@/components/flaglens/state-panels";
 import {
   MetricTile,
   PageHeading,
@@ -53,24 +58,44 @@ export const Route = createFileRoute("/tests")({
 
 function TestGenerationPage() {
   const navigate = useNavigate();
-  const { selectedProjectId, selectedProject, isUploadedProject } = useProjectContext();
+  const {
+    selectedProjectId,
+    selectedProject,
+    hasSelectedProject,
+    isSampleProject,
+    isUploadedProject,
+    selectSampleProject,
+  } = useProjectContext();
   const risksQuery = useRisksQuery();
   const generatedTestsQuery = useGeneratedTestsQuery();
   const resultsQuery = useResultsQuery();
   const generateTestsMutation = useGenerateTestsMutation();
   const runTestsMutation = useRunTestsMutation();
 
-  const generated = generatedTestsQuery.data;
-  const risks = risksQuery.data;
+  const generated = isSampleProject ? generatedTestsQuery.data : null;
+  const risks = hasSelectedProject ? risksQuery.data : null;
 
   const handleRunTests = () => {
-    if (isUploadedProject) return;
+    if (!isSampleProject) return;
     runTestsMutation.mutate(undefined, {
       onSuccess: () => {
         void navigate({ to: "/results" });
       },
     });
   };
+
+  if (!hasSelectedProject) {
+    return (
+      <AppShell>
+        <PageHeading
+          eyebrow="Stage 4 / test generation · No project selected"
+          title="Test generation"
+          description="Targeted pytest generation is available only when the trusted bundled sample demonstration is explicitly selected."
+        />
+        <NoProjectSelectedPanel showWorkspaceLink onLoadSample={selectSampleProject} />
+      </AppShell>
+    );
+  }
 
   if (isUploadedProject) {
     const staticDone = selectedProject?.static_analysis_status === "Completed" || Boolean(risks);

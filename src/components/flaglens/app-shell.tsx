@@ -30,56 +30,109 @@ import {
 import { getApiBaseUrl } from "@/lib/flaglens-api";
 import { cn } from "@/lib/utils";
 
-const navigation = [
-  { label: "Analysis summary", to: "/", icon: ScanSearch },
-  { label: "Feature discovery", to: "/flags", icon: Braces },
-  { label: "Dependency graph", to: "/graph", icon: GitBranch },
-  { label: "Risk Intelligence", to: "/risks", icon: ListTree },
-  { label: "Test generation", to: "/tests", icon: BookOpenCheck },
-  { label: "Verification", to: "/results", icon: CircleDot },
-  { label: "Explanation", to: "/explain", icon: Sparkles },
-  { label: "Analysis pipeline", to: "/pipeline", icon: Workflow },
+const navGroups = [
+  {
+    heading: "Static analysis",
+    items: [
+      { label: "Analysis summary", to: "/", icon: ScanSearch },
+      { label: "Feature discovery", to: "/flags", icon: Braces },
+      { label: "Dependency graph", to: "/graph", icon: GitBranch },
+      { label: "Risk Intelligence", to: "/risks", icon: ListTree },
+      { label: "Explanation", to: "/explain", icon: Sparkles },
+    ],
+  },
+  {
+    heading: "Verification & pipeline",
+    items: [
+      { label: "Test generation", to: "/tests", icon: BookOpenCheck },
+      { label: "Verification", to: "/results", icon: CircleDot },
+      { label: "Analysis pipeline", to: "/pipeline", icon: Workflow },
+    ],
+  },
 ] as const;
 
 function NavItems({ mobile = false }: { mobile?: boolean }) {
   const pathname = useLocation({ select: (location) => location.pathname });
 
+  if (mobile) {
+    return (
+      <div className="flex shrink-0 items-center gap-1">
+        {navGroups.flatMap((group) =>
+          group.items.map((item) => {
+            const Icon = item.icon;
+            const active = pathname === item.to;
+            return (
+              <Link
+                key={item.to}
+                to={item.to}
+                className={cn(
+                  "flex shrink-0 items-center gap-2 whitespace-nowrap rounded-sm px-3 py-2 text-xs font-medium transition-colors",
+                  active
+                    ? "bg-primary/10 text-foreground"
+                    : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                )}
+                aria-current={active ? "page" : undefined}
+              >
+                <Icon
+                  className={cn("size-4 shrink-0", active && "text-primary")}
+                  aria-hidden="true"
+                />
+                {item.label}
+              </Link>
+            );
+          }),
+        )}
+      </div>
+    );
+  }
+
   return (
-    <div className={mobile ? "flex shrink-0 items-center gap-1" : "mb-6"}>
-      {!mobile ? (
-        <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-          Analysis workflow
-        </p>
-      ) : null}
-      {navigation.map((item) => {
-        const Icon = item.icon;
-        const active = pathname === item.to;
-        return (
-          <Link
-            key={item.to}
-            to={item.to}
-            className={cn(
-              "flex items-center gap-3 whitespace-nowrap rounded-sm px-3 py-2 text-xs font-medium transition-colors",
-              mobile ? "shrink-0" : "mb-1",
-              active
-                ? "bg-primary/10 text-foreground"
-                : "text-muted-foreground hover:bg-accent hover:text-foreground",
-            )}
-            aria-current={active ? "page" : undefined}
-          >
-            <Icon className={cn("size-4 shrink-0", active && "text-primary")} aria-hidden="true" />
-            {item.label}
-          </Link>
-        );
-      })}
+    <div className="space-y-5">
+      {navGroups.map((group) => (
+        <div key={group.heading}>
+          <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            {group.heading}
+          </p>
+          {group.items.map((item) => {
+            const Icon = item.icon;
+            const active = pathname === item.to;
+            return (
+              <Link
+                key={item.to}
+                to={item.to}
+                className={cn(
+                  "mb-1 flex items-center gap-3 whitespace-nowrap rounded-sm px-3 py-2 text-xs font-medium transition-colors",
+                  active
+                    ? "bg-primary/10 text-foreground"
+                    : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                )}
+                aria-current={active ? "page" : undefined}
+              >
+                <Icon
+                  className={cn("size-4 shrink-0", active && "text-primary")}
+                  aria-hidden="true"
+                />
+                {item.label}
+              </Link>
+            );
+          })}
+        </div>
+      ))}
     </div>
   );
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
   const auth = useOptionalAuthContext();
-  const { selectedProjectId, selectedProject, projects, setSelectedProjectId, isUploadedProject } =
-    useProjectContext();
+  const {
+    selectedProjectId,
+    selectedProject,
+    projects,
+    setSelectedProjectId,
+    hasSelectedProject,
+    isSampleProject,
+    isUploadedProject,
+  } = useProjectContext();
   const healthQuery = useHealthQuery();
   const flagsQuery = useFlagsQuery();
   const graphQuery = useGraphQuery();
@@ -89,21 +142,23 @@ export function AppShell({ children }: { children: ReactNode }) {
   const explanationsQuery = useExplanationsQuery();
 
   const totalStages = isUploadedProject ? 4 : 6;
-  const completedStages = isUploadedProject
-    ? [
-        Boolean(flagsQuery.data),
-        Boolean(graphQuery.data && graphQuery.data.nodes.length > 0),
-        Boolean(risksQuery.data),
-        Boolean(explanationsQuery.data),
-      ].filter(Boolean).length
-    : [
-        Boolean(flagsQuery.data && flagsQuery.data.total > 0),
-        Boolean(graphQuery.data && graphQuery.data.nodes.length > 0),
-        Boolean(risksQuery.data && risksQuery.data.risks.length > 0),
-        Boolean(generatedTestsQuery.data || resultsQuery.data?.summary),
-        Boolean(resultsQuery.data?.summary),
-        Boolean(explanationsQuery.data && explanationsQuery.data.total_explanations > 0),
-      ].filter(Boolean).length;
+  const completedStages = !hasSelectedProject
+    ? 0
+    : isUploadedProject
+      ? [
+          Boolean(flagsQuery.data),
+          Boolean(graphQuery.data && graphQuery.data.nodes.length > 0),
+          Boolean(risksQuery.data),
+          Boolean(explanationsQuery.data),
+        ].filter(Boolean).length
+      : [
+          Boolean(flagsQuery.data && flagsQuery.data.total > 0),
+          Boolean(graphQuery.data && graphQuery.data.nodes.length > 0),
+          Boolean(risksQuery.data && risksQuery.data.risks.length > 0),
+          Boolean(generatedTestsQuery.data || resultsQuery.data?.summary),
+          Boolean(resultsQuery.data?.summary),
+          Boolean(explanationsQuery.data && explanationsQuery.data.total_explanations > 0),
+        ].filter(Boolean).length;
 
   const isHealthy = healthQuery.data?.status === "ok";
   const isCheckingHealth = healthQuery.isLoading;
@@ -119,9 +174,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       ? "Checking backend..."
       : "Backend unreachable";
 
-  const activeProjectName =
-    selectedProject?.project_name ??
-    (selectedProjectId === "sample_app" ? "Sample E-Commerce App" : selectedProjectId);
+  const activeProjectName = !hasSelectedProject
+    ? "No project selected"
+    : (selectedProject?.project_name ??
+      (isSampleProject ? "Sample E-Commerce App" : selectedProjectId));
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -177,13 +233,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             <GitFork className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
             <span className="font-medium text-foreground">FlagLens</span>
             <span className="text-border">/</span>
-            {projects.length > 1 ? (
+            {projects.length > 0 ? (
               <select
-                value={selectedProjectId}
-                onChange={(event) => setSelectedProjectId(event.target.value)}
+                value={selectedProjectId ?? ""}
+                onChange={(event) => setSelectedProjectId(event.target.value || null)}
                 aria-label="Active workspace"
                 className="max-w-[240px] truncate rounded-sm border border-border bg-card px-2 py-1 text-xs font-medium text-foreground focus:outline-hidden focus:ring-1 focus:ring-ring"
               >
+                <option value="">No project selected</option>
                 {projects.map((project) => (
                   <option key={project.project_id} value={project.project_id}>
                     {project.project_name}
@@ -197,14 +254,24 @@ export function AppShell({ children }: { children: ReactNode }) {
               <span className="hidden rounded-sm border border-primary/35 bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] text-primary sm:inline">
                 Static Only
               </span>
+            ) : isSampleProject ? (
+              <span className="hidden rounded-sm border border-success/35 bg-success/10 px-1.5 py-0.5 font-mono text-[10px] text-success sm:inline">
+                Sample Demo
+              </span>
             ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-2 text-[11px] text-muted-foreground">
             <span className={cn("size-1.5 rounded-full", statusDotClass)} />
-            <span className="hidden sm:inline">Analysis stages</span>
-            <span>
-              {completedStages} / {totalStages} complete
-            </span>
+            {hasSelectedProject ? (
+              <>
+                <span className="hidden sm:inline">Analysis stages</span>
+                <span>
+                  {completedStages} / {totalStages} complete
+                </span>
+              </>
+            ) : (
+              <span>No active workspace</span>
+            )}
             {auth?.user ? (
               <Button
                 type="button"

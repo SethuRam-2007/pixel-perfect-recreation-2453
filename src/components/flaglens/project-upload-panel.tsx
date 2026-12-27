@@ -1,11 +1,10 @@
-import { useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
   FileArchive,
   FolderGit2,
   Loader2,
-  Play,
   ShieldCheck,
   Trash2,
   Upload,
@@ -48,8 +47,16 @@ export function ProjectUploadPanel({
   const [customProjectName, setCustomProjectName] = useState("");
   const [clientError, setClientError] = useState<string | null>(null);
 
-  const { selectedProjectId, setSelectedProjectId, projects, selectedProject, isUploadedProject } =
-    useProjectContext();
+  const {
+    selectedProjectId,
+    setSelectedProjectId,
+    selectSampleProject,
+    projects,
+    selectedProject,
+    hasSelectedProject,
+    isSampleProject,
+    isUploadedProject,
+  } = useProjectContext();
 
   const uploadMutation = useUploadProjectMutation();
   const analyzeMutation = useAnalyzeMutation();
@@ -59,6 +66,13 @@ export function ProjectUploadPanel({
   const flagsQuery = useFlagsQuery();
   const graphQuery = useGraphQuery();
   const risksQuery = useRisksQuery();
+
+  useEffect(() => {
+    if (uploadMutation.data && selectedProjectId !== uploadMutation.data.project_id) {
+      uploadMutation.reset();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedProjectId]);
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     setClientError(null);
@@ -121,33 +135,41 @@ export function ProjectUploadPanel({
   const uploadErrorText =
     clientError ?? (uploadMutation.isError ? getErrorMessage(uploadMutation.error) : null);
 
-  const staticStatus =
-    selectedProject?.static_analysis_status ??
-    (flagsQuery.data && graphQuery.data && risksQuery.data ? "Completed" : "Pending");
-  const runtimeStatus =
-    selectedProject?.runtime_verification_status ??
-    (isUploadedProject ? "Not Executed" : "Not Executed");
+  const staticStatus = !hasSelectedProject
+    ? "Pending"
+    : (selectedProject?.static_analysis_status ??
+      (flagsQuery.data && graphQuery.data && risksQuery.data ? "Completed" : "Pending"));
+  const runtimeStatus = !hasSelectedProject
+    ? "Not Executed"
+    : (selectedProject?.runtime_verification_status ?? "Not Executed");
 
-  const riskyCount = risksQuery.data
-    ? risksQuery.data.summary.high + risksQuery.data.summary.medium
-    : 0;
+  const riskyCount =
+    hasSelectedProject && risksQuery.data
+      ? risksQuery.data.summary.high + risksQuery.data.summary.medium
+      : 0;
 
   return (
     <Panel className="mb-5 p-5 sm:p-6">
       <SectionHeading
         title="Project Workspace & Archive Upload"
-        detail="Upload a Python project (.zip) for isolated static AST analysis, or switch between analyzed workspaces."
+        detail="Upload a Python project (.zip) for isolated static AST analysis, or choose an existing workspace."
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Badge
               variant="outline"
               className={
-                isUploadedProject
-                  ? "border-primary/40 bg-primary/10 font-mono text-[10px] text-primary"
-                  : "border-success/40 bg-success/10 font-mono text-[10px] text-success"
+                !hasSelectedProject
+                  ? "border-border bg-muted/40 font-mono text-[10px] text-muted-foreground"
+                  : isUploadedProject
+                    ? "border-primary/40 bg-primary/10 font-mono text-[10px] text-primary"
+                    : "border-success/40 bg-success/10 font-mono text-[10px] text-success"
               }
             >
-              {isUploadedProject ? "Static Analysis Only" : "Trusted Bundled Demo"}
+              {!hasSelectedProject
+                ? "No Project Selected"
+                : isUploadedProject
+                  ? "Static Analysis Only"
+                  : "Trusted Bundled Demo"}
             </Badge>
           </div>
         }
@@ -252,26 +274,11 @@ export function ProjectUploadPanel({
               {uploadMutation.isPending ? <Loader2 className="animate-spin" /> : <Upload />}
               {uploadMutation.isPending ? "Uploading ZIP..." : "Upload Project"}
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
-              disabled={analyzeMutation.isPending || uploadMutation.isPending || asyncJob.isActive}
-            >
-              {analyzeMutation.isPending ? <Loader2 className="animate-spin" /> : <Play />}
-              {analyzeMutation.isPending ? "Analyzing..." : "Analyze Project"}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              onClick={() => void asyncJob.startAsyncAnalysis(selectedProjectId)}
-              disabled={asyncJob.isActive || analyzeMutation.isPending || uploadMutation.isPending}
-            >
-              {asyncJob.isActive ? <Loader2 className="animate-spin" /> : <Play />}
-              {asyncJob.isActive ? "Running Job..." : "Analyze Async"}
-            </Button>
+            {!isSampleProject ? (
+              <Button type="button" size="sm" variant="outline" onClick={selectSampleProject}>
+                Load Sample Demo
+              </Button>
+            ) : null}
           </div>
         </div>
 
@@ -283,7 +290,7 @@ export function ProjectUploadPanel({
               Active Project Workspace
             </span>
             <span className="font-mono text-[10px] text-muted-foreground">
-              ID: {selectedProjectId}
+              ID: {selectedProjectId ?? "None"}
             </span>
           </div>
 
@@ -292,24 +299,21 @@ export function ProjectUploadPanel({
               Switch Project ({projects.length})
             </span>
             <select
-              value={selectedProjectId}
-              onChange={(event) => setSelectedProjectId(event.target.value)}
+              value={selectedProjectId ?? ""}
+              onChange={(event) => setSelectedProjectId(event.target.value || null)}
               aria-label="Select active FlagLens project"
               className="h-9 w-full rounded-md border border-input bg-card px-3 text-xs text-foreground focus:outline-hidden focus:ring-1 focus:ring-ring"
             >
-              {projects.length === 0 ? (
-                <option value="sample_app">Sample E-Commerce App (Trusted Demo)</option>
-              ) : (
-                projects.map((project) => (
-                  <option key={project.project_id} value={project.project_id}>
-                    {project.project_name} (
-                    {project.source_type === "sample"
-                      ? "Sample Demo"
-                      : `${project.accepted_python_files} .py files`}
-                    )
-                  </option>
-                ))
-              )}
+              <option value="">No project selected</option>
+              {projects.map((project) => (
+                <option key={project.project_id} value={project.project_id}>
+                  {project.project_name} (
+                  {project.source_type === "sample"
+                    ? "Sample Demo"
+                    : `${project.accepted_python_files} .py files`}
+                  )
+                </option>
+              ))}
             </select>
           </label>
 
@@ -343,12 +347,17 @@ export function ProjectUploadPanel({
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-[11px] text-muted-foreground">
             <span className="flex items-center gap-1.5">
               <ShieldCheck className="size-3.5 text-primary" aria-hidden="true" />
-              {selectedProject ? `${selectedProject.accepted_python_files} .py files` : "Ready"}
-              {" · "}
-              {flagsQuery.data ? `${flagsQuery.data.total} flags` : "Not analyzed"}
-              {risksQuery.data ? ` · ${riskyCount} risky pair(s)` : ""}
+              {!hasSelectedProject
+                ? "Select a project or upload a ZIP"
+                : selectedProject
+                  ? `${selectedProject.accepted_python_files} .py files`
+                  : "Ready"}
+              {hasSelectedProject
+                ? ` · ${flagsQuery.data ? `${flagsQuery.data.total} flags` : "Not analyzed"}`
+                : ""}
+              {hasSelectedProject && risksQuery.data ? ` · ${riskyCount} risky pair(s)` : ""}
             </span>
-            {isUploadedProject ? (
+            {isUploadedProject && selectedProjectId ? (
               <div className="flex items-center gap-2">
                 <span className="font-mono text-[10px] text-primary">No code executed</span>
                 <Button

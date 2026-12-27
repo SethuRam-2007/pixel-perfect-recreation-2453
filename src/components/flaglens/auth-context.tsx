@@ -123,6 +123,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAuthError(null);
       try {
         const res = await flaglensApi.login(username, password);
+        try {
+          window.sessionStorage.removeItem("flaglens.selectedProjectId");
+        } catch {
+          // Ignore storage errors.
+        }
+        queryClient.clear();
         setAuthToken(res.access_token);
         setUser(res.user);
         void queryClient.invalidateQueries({ queryKey: ["flaglens"] });
@@ -139,6 +145,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAuthError(null);
       try {
         const res = await flaglensApi.register(username, password);
+        try {
+          window.sessionStorage.removeItem("flaglens.selectedProjectId");
+        } catch {
+          // Ignore storage errors.
+        }
+        queryClient.clear();
         setAuthToken(res.access_token);
         setUser(res.user);
         void queryClient.invalidateQueries({ queryKey: ["flaglens"] });

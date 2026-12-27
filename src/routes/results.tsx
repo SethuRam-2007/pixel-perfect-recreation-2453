@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   AlertTriangle,
@@ -13,7 +13,12 @@ import {
 
 import { AppShell } from "@/components/flaglens/app-shell";
 import { useProjectContext } from "@/components/flaglens/project-context";
-import { EmptyPanel, ErrorPanel, LoadingPanel } from "@/components/flaglens/state-panels";
+import {
+  EmptyPanel,
+  ErrorPanel,
+  LoadingPanel,
+  NoProjectSelectedPanel,
+} from "@/components/flaglens/state-panels";
 import {
   MetricTile,
   PageHeading,
@@ -70,14 +75,37 @@ function formatVerificationLabel(status: VerificationResultItem["verification_st
 }
 
 function VerificationResultsPage() {
-  const { selectedProjectId, selectedProject, isUploadedProject } = useProjectContext();
+  const {
+    selectedProjectId,
+    selectedProject,
+    hasSelectedProject,
+    isUploadedProject,
+    selectSampleProject,
+  } = useProjectContext();
   const resultsQuery = useResultsQuery();
   const risksQuery = useRisksQuery();
   const runTestsMutation = useRunTestsMutation();
   const generateTestsMutation = useGenerateTestsMutation();
   const [selectedTestName, setSelectedTestName] = useState<string | null>(null);
 
-  const report = resultsQuery.data;
+  useEffect(() => {
+    setSelectedTestName(null);
+  }, [selectedProjectId]);
+
+  const report = hasSelectedProject ? resultsQuery.data : null;
+
+  if (!hasSelectedProject) {
+    return (
+      <AppShell>
+        <PageHeading
+          eyebrow="Stage 5 / verification · No project selected"
+          title="Verification"
+          description="Select an analyzed project or explicitly load the bundled Sample Demo to view verification status."
+        />
+        <NoProjectSelectedPanel showWorkspaceLink onLoadSample={selectSampleProject} />
+      </AppShell>
+    );
+  }
 
   if (isUploadedProject) {
     const staticStatus =

@@ -48,8 +48,8 @@ export function AsyncJobStatusPanel({
   onRetry,
 }: {
   controller: AsyncAnalysisJobController;
-  projectName?: string;
-  onRetry?: () => void;
+  projectName?: string | undefined;
+  onRetry?: (() => void) | undefined;
 }) {
   if (controller.uiState === "idle") {
     return null;

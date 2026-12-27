@@ -23,7 +23,7 @@ interface StageItem {
 
 export function WorkflowVisualization({ variant }: { variant: "dashboard" | "architecture" }) {
   const compact = variant === "dashboard";
-  const { isUploadedProject, selectedProject } = useProjectContext();
+  const { hasSelectedProject, isUploadedProject, selectedProject } = useProjectContext();
   const analysisQuery = useAnalysisSummaryQuery();
   const flagsQuery = useFlagsQuery();
   const graphQuery = useGraphQuery();
@@ -32,90 +32,117 @@ export function WorkflowVisualization({ variant }: { variant: "dashboard" | "arc
   const resultsQuery = useResultsQuery();
   const explanationsQuery = useExplanationsQuery();
 
-  const flagsData = flagsQuery.data;
-  const graphData = graphQuery.data;
-  const risksData = risksQuery.data;
-  const generatedTestsData = generatedTestsQuery.data;
-  const resultsData = resultsQuery.data;
-  const explanationsData = explanationsQuery.data;
-  const analysisComplete = Boolean(analysisQuery.data || (flagsData && graphData && risksData));
+  const flagsData = hasSelectedProject ? flagsQuery.data : null;
+  const graphData = hasSelectedProject ? graphQuery.data : null;
+  const risksData = hasSelectedProject ? risksQuery.data : null;
+  const generatedTestsData = hasSelectedProject ? generatedTestsQuery.data : null;
+  const resultsData = hasSelectedProject ? resultsQuery.data : null;
+  const explanationsData = hasSelectedProject ? explanationsQuery.data : null;
+  const analysisSummary = hasSelectedProject ? analysisQuery.data : null;
+  const analysisComplete = Boolean(analysisSummary || (flagsData && graphData && risksData));
 
   const stages: StageItem[] = [
     {
       id: "analyze",
       label: "Analyze Project",
-      detail: analysisComplete
-        ? `${flagsData?.total ?? analysisQuery.data?.flags_discovered ?? 0} flags · ${graphData?.nodes.length ?? analysisQuery.data?.graph.nodes ?? 0} nodes`
-        : "Run POST /analyze",
+      detail: !hasSelectedProject
+        ? "Select or upload a project first"
+        : analysisComplete
+          ? `${flagsData?.total ?? analysisSummary?.flags_discovered ?? 0} flags · ${graphData?.nodes.length ?? analysisSummary?.graph.nodes ?? 0} nodes`
+          : "Run POST /analyze",
       status: analysisComplete ? "complete" : "pending",
       to: "/",
     },
     {
       id: "discovery",
       label: "Feature Discovery",
-      detail: flagsData ? `${flagsData.total} flags discovered` : "Awaiting /flags",
+      detail: !hasSelectedProject
+        ? "Awaiting active project"
+        : flagsData
+          ? `${flagsData.total} flags discovered`
+          : "Awaiting /flags",
       status: flagsData ? "complete" : "pending",
       to: "/flags",
     },
     {
       id: "dependencies",
       label: "Dependency Graph",
-      detail: graphData
-        ? `${graphData.nodes.length} nodes · ${graphData.edges.length} edges`
-        : "Awaiting /graph",
+      detail: !hasSelectedProject
+        ? "Awaiting active project"
+        : graphData
+          ? `${graphData.nodes.length} nodes · ${graphData.edges.length} edges`
+          : "Awaiting /graph",
       status: graphData && graphData.nodes.length > 0 ? "complete" : "pending",
       to: "/graph",
     },
     {
       id: "risks",
       label: "Risk Intelligence",
-      detail: risksData
-        ? `${risksData.summary.high} high · ${risksData.summary.medium} med · ${risksData.summary.low} low`
-        : "Awaiting /risks",
+      detail: !hasSelectedProject
+        ? "Awaiting active project"
+        : risksData
+          ? `${risksData.summary.high} high · ${risksData.summary.medium} med · ${risksData.summary.low} low`
+          : "Awaiting /risks",
       status: risksData ? "complete" : "pending",
       to: "/risks",
     },
     {
       id: "tests",
       label: "Test Generation",
-      detail: isUploadedProject
-        ? "Disabled in static-analysis mode"
-        : generatedTestsData
-          ? `${generatedTestsData.total_tests} tests generated`
-          : resultsData?.summary
-            ? `${resultsData.summary.total} tests prepared`
-            : "Run POST /generate-tests",
-      status: isUploadedProject
-        ? "disabled"
-        : generatedTestsData || resultsData?.summary
-          ? "complete"
-          : "pending",
+      detail: !hasSelectedProject
+        ? "Demo workspace only"
+        : isUploadedProject
+          ? "Disabled in static-analysis mode"
+          : generatedTestsData
+            ? `${generatedTestsData.total_tests} tests generated`
+            : resultsData?.summary
+              ? `${resultsData.summary.total} tests prepared`
+              : "Run POST /generate-tests",
+      status: !hasSelectedProject
+        ? "pending"
+        : isUploadedProject
+          ? "disabled"
+          : generatedTestsData || resultsData?.summary
+            ? "complete"
+            : "pending",
       to: "/tests",
     },
     {
       id: "verification",
       label: "Verification",
-      detail: isUploadedProject
-        ? "Not Executed (static only)"
-        : resultsData?.summary
-          ? `${resultsData.summary.passed} pass · ${resultsData.summary.confirmed_failures} confirmed fail`
-          : "Run POST /run-tests",
-      status: isUploadedProject ? "disabled" : resultsData?.summary ? "complete" : "pending",
+      detail: !hasSelectedProject
+        ? "Demo workspace only"
+        : isUploadedProject
+          ? "Not Executed (static only)"
+          : resultsData?.summary
+            ? `${resultsData.summary.passed} pass · ${resultsData.summary.confirmed_failures} confirmed fail`
+            : "Run POST /run-tests",
+      status: !hasSelectedProject
+        ? "pending"
+        : isUploadedProject
+          ? "disabled"
+          : resultsData?.summary
+            ? "complete"
+            : "pending",
       to: "/results",
     },
     {
       id: "explanation",
       label: "Explainability",
-      detail: explanationsData
-        ? `${explanationsData.total_explanations} explanation(s)`
-        : "Awaiting /explanations",
+      detail: !hasSelectedProject
+        ? "Awaiting active project"
+        : explanationsData
+          ? `${explanationsData.total_explanations} explanation(s)`
+          : "Awaiting /explanations",
       status: explanationsData ? "complete" : "pending",
       to: "/explain",
     },
   ];
 
   const completedCount = stages.filter((stage) => stage.status === "complete").length;
-  const projectLabel = selectedProject?.project_name ?? "Active project";
+  const projectLabel = !hasSelectedProject
+    ? "No active workspace"
+    : (selectedProject?.project_name ?? "Active project");
 
   return (
     <Panel className="p-5 sm:p-6">

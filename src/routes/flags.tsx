@@ -1,10 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { AlertTriangle, ArrowRight, Braces, FileCode2, Loader2, Play, Search } from "lucide-react";
 
 import { AppShell } from "@/components/flaglens/app-shell";
 import { useProjectContext } from "@/components/flaglens/project-context";
-import { EmptyPanel, ErrorPanel, LoadingPanel } from "@/components/flaglens/state-panels";
+import {
+  EmptyPanel,
+  ErrorPanel,
+  LoadingPanel,
+  NoProjectSelectedPanel,
+} from "@/components/flaglens/state-panels";
 import { PageHeading, Panel, SectionHeading } from "@/components/flaglens/visuals";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,11 +39,16 @@ export const Route = createFileRoute("/flags")({
 
 function FeatureDiscoveryPage() {
   const [query, setQuery] = useState("");
-  const { selectedProjectId, selectedProject } = useProjectContext();
+  const { selectedProjectId, selectedProject, hasSelectedProject, selectSampleProject } =
+    useProjectContext();
   const flagsQuery = useFlagsQuery();
   const analyzeMutation = useAnalyzeMutation();
 
-  const flagsData = flagsQuery.data;
+  useEffect(() => {
+    setQuery("");
+  }, [selectedProjectId]);
+
+  const flagsData = hasSelectedProject ? flagsQuery.data : null;
   const usages = flagsData?.usages ?? [];
   const totalFlags = flagsData?.total ?? 0;
   const warnings = flagsData?.warnings ?? [];
@@ -54,17 +64,21 @@ function FeatureDiscoveryPage() {
   return (
     <AppShell>
       <PageHeading
-        eyebrow={`Stage 1 / feature discovery · ${selectedProject?.project_name ?? selectedProjectId}`}
+        eyebrow={`Stage 1 / feature discovery · ${selectedProject?.project_name ?? selectedProjectId ?? "No project selected"}`}
         title="Discovered source artifacts"
-        description="Feature flags statically discovered from is_enabled(...) checks and mapped to source files, functions, and line numbers."
+        description="Feature flags statically discovered from AST feature-flag checks and mapped to source files, functions, and line numbers."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
-              disabled={analyzeMutation.isPending}
+              onClick={() => {
+                if (selectedProjectId) {
+                  analyzeMutation.mutate({ projectId: selectedProjectId });
+                }
+              }}
+              disabled={!selectedProjectId || analyzeMutation.isPending}
             >
               {analyzeMutation.isPending ? <Loader2 className="animate-spin" /> : <Play />}
               Analyze Project
@@ -79,7 +93,9 @@ function FeatureDiscoveryPage() {
         }
       />
 
-      {flagsQuery.isLoading ? (
+      {!hasSelectedProject ? (
+        <NoProjectSelectedPanel showWorkspaceLink onLoadSample={selectSampleProject} />
+      ) : flagsQuery.isLoading ? (
         <LoadingPanel title="Fetching discovered feature flags from GET /flags..." rows={4} />
       ) : flagsQuery.isError ? (
         <ErrorPanel
@@ -96,8 +112,12 @@ function FeatureDiscoveryPage() {
             <Button
               type="button"
               size="sm"
-              onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
-              disabled={analyzeMutation.isPending}
+              onClick={() => {
+                if (selectedProjectId) {
+                  analyzeMutation.mutate({ projectId: selectedProjectId });
+                }
+              }}
+              disabled={!selectedProjectId || analyzeMutation.isPending}
             >
               <Play />
               Analyze Project

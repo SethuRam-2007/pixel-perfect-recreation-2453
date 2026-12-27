@@ -336,7 +336,11 @@ export const flaglensApi = {
     });
   },
 
-  analyze: (opts?: { projectId?: string; sourceDir?: string }): Promise<AnalyzeResponse> => {
+  analyze: (opts?: {
+    projectId?: string;
+    sourceDir?: string;
+    signal?: AbortSignal;
+  }): Promise<AnalyzeResponse> => {
     const projectId = opts?.projectId;
     const sourceDir = opts?.sourceDir;
     const path = withProjectQuery("/analyze", projectId);
@@ -347,12 +351,14 @@ export const flaglensApi = {
     if (sourceDir) {
       payload["source_dir"] = sourceDir;
     }
-    return requestJson<AnalyzeResponse>(
-      path,
-      Object.keys(payload).length > 0
-        ? { method: "POST", body: JSON.stringify(payload) }
-        : { method: "POST" },
-    );
+    const init: RequestInit = { method: "POST" };
+    if (Object.keys(payload).length > 0) {
+      init.body = JSON.stringify(payload);
+    }
+    if (opts?.signal) {
+      init.signal = opts.signal;
+    }
+    return requestJson<AnalyzeResponse>(path, init);
   },
 
   createAnalyzeJob: (opts?: {
@@ -417,28 +423,57 @@ export const flaglensApi = {
     );
   },
 
-  getFlags: (projectId?: string): Promise<FlagsResponse> =>
-    requestJson<FlagsResponse>(withProjectQuery("/flags", projectId)),
+  getFlags: (projectId?: string, opts?: { signal?: AbortSignal }): Promise<FlagsResponse> =>
+    requestJson<FlagsResponse>(
+      withProjectQuery("/flags", projectId),
+      opts?.signal ? { signal: opts.signal } : undefined,
+    ),
 
-  getGraph: (projectId?: string): Promise<GraphResponse> =>
-    requestJson<GraphResponse>(withProjectQuery("/graph", projectId)),
+  getGraph: (projectId?: string, opts?: { signal?: AbortSignal }): Promise<GraphResponse> =>
+    requestJson<GraphResponse>(
+      withProjectQuery("/graph", projectId),
+      opts?.signal ? { signal: opts.signal } : undefined,
+    ),
 
-  getRisks: (projectId?: string): Promise<RisksResponse> =>
-    requestJson<RisksResponse>(withProjectQuery("/risks", projectId)),
+  getRisks: (projectId?: string, opts?: { signal?: AbortSignal }): Promise<RisksResponse> =>
+    requestJson<RisksResponse>(
+      withProjectQuery("/risks", projectId),
+      opts?.signal ? { signal: opts.signal } : undefined,
+    ),
 
-  generateTests: (projectId?: string): Promise<GeneratedTestsResponse> =>
+  generateTests: (
+    projectId?: string,
+    opts?: { signal?: AbortSignal },
+  ): Promise<GeneratedTestsResponse> =>
     requestJson<GeneratedTestsResponse>(withProjectQuery("/generate-tests", projectId), {
       method: "POST",
+      ...(opts?.signal ? { signal: opts.signal } : {}),
     }),
 
-  runTests: (projectId?: string): Promise<VerificationResultsResponse> =>
+  runTests: (
+    projectId?: string,
+    opts?: { signal?: AbortSignal },
+  ): Promise<VerificationResultsResponse> =>
     requestJson<VerificationResultsResponse>(withProjectQuery("/run-tests", projectId), {
       method: "POST",
+      ...(opts?.signal ? { signal: opts.signal } : {}),
     }),
 
-  getResults: (projectId?: string): Promise<VerificationResultsResponse> =>
-    requestJson<VerificationResultsResponse>(withProjectQuery("/results", projectId)),
+  getResults: (
+    projectId?: string,
+    opts?: { signal?: AbortSignal },
+  ): Promise<VerificationResultsResponse> =>
+    requestJson<VerificationResultsResponse>(
+      withProjectQuery("/results", projectId),
+      opts?.signal ? { signal: opts.signal } : undefined,
+    ),
 
-  getExplanations: (projectId?: string): Promise<ExplanationsResponse> =>
-    requestJson<ExplanationsResponse>(withProjectQuery("/explanations", projectId)),
+  getExplanations: (
+    projectId?: string,
+    opts?: { signal?: AbortSignal },
+  ): Promise<ExplanationsResponse> =>
+    requestJson<ExplanationsResponse>(
+      withProjectQuery("/explanations", projectId),
+      opts?.signal ? { signal: opts.signal } : undefined,
+    ),
 };

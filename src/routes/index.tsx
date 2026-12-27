@@ -13,7 +13,12 @@ import { AppShell } from "@/components/flaglens/app-shell";
 import { AsyncJobStatusPanel } from "@/components/flaglens/async-job-panel";
 import { useProjectContext } from "@/components/flaglens/project-context";
 import { ProjectUploadPanel } from "@/components/flaglens/project-upload-panel";
-import { EmptyPanel, ErrorPanel, LoadingPanel } from "@/components/flaglens/state-panels";
+import {
+  EmptyPanel,
+  ErrorPanel,
+  LoadingPanel,
+  NoProjectSelectedPanel,
+} from "@/components/flaglens/state-panels";
 import {
   MetricTile,
   PageHeading,
@@ -57,7 +62,13 @@ export const Route = createFileRoute("/")({
 });
 
 function AnalysisSummaryPage() {
-  const { selectedProjectId, selectedProject, isUploadedProject } = useProjectContext();
+  const {
+    selectedProjectId,
+    selectedProject,
+    hasSelectedProject,
+    isUploadedProject,
+    selectSampleProject,
+  } = useProjectContext();
   const flagsQuery = useFlagsQuery();
   const graphQuery = useGraphQuery();
   const risksQuery = useRisksQuery();
@@ -66,21 +77,36 @@ function AnalysisSummaryPage() {
   const analyzeMutation = useAnalyzeMutation();
   const asyncJob = useAsyncAnalysisJob();
 
-  const isLoading = flagsQuery.isLoading || graphQuery.isLoading || risksQuery.isLoading;
-  const primaryError = flagsQuery.error ?? graphQuery.error ?? risksQuery.error;
+  const isLoading =
+    hasSelectedProject && (flagsQuery.isLoading || graphQuery.isLoading || risksQuery.isLoading);
+  const primaryError = hasSelectedProject
+    ? (flagsQuery.error ?? graphQuery.error ?? risksQuery.error)
+    : null;
 
-  const flagsData = flagsQuery.data;
-  const graphData = graphQuery.data;
-  const risksData = risksQuery.data;
-  const resultsData = resultsQuery.data;
-  const summaryData = asyncJob.result ?? analysisSummaryQuery.data ?? analyzeMutation.data ?? null;
+  const flagsData = hasSelectedProject ? flagsQuery.data : null;
+  const graphData = hasSelectedProject ? graphQuery.data : null;
+  const risksData = hasSelectedProject ? risksQuery.data : null;
+  const resultsData = hasSelectedProject ? resultsQuery.data : null;
+  const mutationSummary =
+    hasSelectedProject &&
+    analyzeMutation.data &&
+    (analyzeMutation.data.project_id ?? selectedProjectId) === selectedProjectId
+      ? analyzeMutation.data
+      : null;
+  const asyncSummary =
+    hasSelectedProject && asyncJob.result?.project_id === selectedProjectId
+      ? asyncJob.result
+      : null;
+  const summaryData = asyncSummary ?? analysisSummaryQuery.data ?? mutationSummary ?? null;
 
   const functionCount = graphData
     ? graphData.nodes.filter((node) => node.kind === "function").length
     : 0;
-  const fileCount = graphData
-    ? graphData.nodes.filter((node) => node.kind === "file").length
-    : (selectedProject?.accepted_python_files ?? summaryData?.evaluation?.python_files ?? 0);
+  const fileCount = !hasSelectedProject
+    ? 0
+    : graphData
+      ? graphData.nodes.filter((node) => node.kind === "file").length
+      : (selectedProject?.accepted_python_files ?? summaryData?.evaluation?.python_files ?? 0);
 
   const sharedVariables = graphData?.shared_variables ?? [];
   const primarySharedVar = sharedVariables[0];
@@ -97,35 +123,41 @@ function AnalysisSummaryPage() {
     {
       label: "Feature flags discovered",
       value: flagsData?.total ?? summaryData?.flags_discovered ?? 0,
-      detail: "AST is_enabled(...) checks",
+      detail: hasSelectedProject ? "AST feature-flag checks" : "Select or upload a project",
       icon: FileCode2,
       tone: "primary" as const,
     },
     {
       label: "Functions discovered",
       value: functionCount,
-      detail: "Function nodes in dependency graph",
+      detail: hasSelectedProject ? "Function nodes in dependency graph" : "No workspace active",
       icon: ListTree,
       tone: "primary" as const,
     },
     {
       label: "Python files analyzed",
       value: fileCount,
-      detail: isUploadedProject ? "Uploaded archive .py files" : "Sample application source files",
+      detail: !hasSelectedProject
+        ? "No workspace active"
+        : isUploadedProject
+          ? "Uploaded archive .py files"
+          : "Sample application source files",
       icon: FileCode2,
       tone: "primary" as const,
     },
     {
       label: "Graph nodes",
       value: graphData?.nodes.length ?? summaryData?.graph.nodes ?? 0,
-      detail: "Feature, function, and file nodes",
+      detail: hasSelectedProject ? "Feature, function, and file nodes" : "No graph generated",
       icon: GitBranch,
       tone: "primary" as const,
     },
     {
       label: "Risky combinations",
       value: riskyCount,
-      detail: `${graphData?.edges.length ?? summaryData?.graph.edges ?? 0} graph relationships`,
+      detail: hasSelectedProject
+        ? `${graphData?.edges.length ?? summaryData?.graph.edges ?? 0} graph relationships`
+        : "No pairs evaluated",
       icon: ShieldAlert,
       tone: riskyCount > 0 ? ("danger" as const) : ("success" as const),
     },
@@ -144,17 +176,23 @@ function AnalysisSummaryPage() {
         eyebrow="Source code / analysis pipeline"
         title="Analysis summary"
         description={
-          selectedProject
-            ? `Active workspace: ${selectedProject.project_name} (${isUploadedProject ? "Static Analysis Only" : "Trusted Bundled Demo"}).`
-            : "Upload a Python project ZIP or analyze the bundled sample application."
+          !hasSelectedProject
+            ? "Upload a Python project (.zip), choose an existing workspace, or explicitly load the bundled Sample Demo."
+            : selectedProject
+              ? `Active workspace: ${selectedProject.project_name} (${isUploadedProject ? "Static Analysis Only" : "Trusted Bundled Demo"}).`
+              : `Active workspace: ${selectedProjectId}`
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
               size="sm"
-              onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
-              disabled={analyzeMutation.isPending || asyncJob.isActive}
+              onClick={() => {
+                if (selectedProjectId) {
+                  analyzeMutation.mutate({ projectId: selectedProjectId });
+                }
+              }}
+              disabled={!selectedProjectId || analyzeMutation.isPending || asyncJob.isActive}
             >
               {analyzeMutation.isPending ? <Loader2 className="animate-spin" /> : <Play />}
               {analyzeMutation.isPending ? "Analyzing..." : "Analyze Project"}
@@ -163,8 +201,12 @@ function AnalysisSummaryPage() {
               type="button"
               size="sm"
               variant="secondary"
-              onClick={() => void asyncJob.startAsyncAnalysis(selectedProjectId)}
-              disabled={asyncJob.isActive || analyzeMutation.isPending}
+              onClick={() => {
+                if (selectedProjectId) {
+                  void asyncJob.startAsyncAnalysis(selectedProjectId);
+                }
+              }}
+              disabled={!selectedProjectId || asyncJob.isActive || analyzeMutation.isPending}
             >
               {asyncJob.isActive ? <Loader2 className="animate-spin" /> : <Play />}
               {asyncJob.isActive ? "Running Job..." : "Analyze Async"}
@@ -182,36 +224,52 @@ function AnalysisSummaryPage() {
 
       <AsyncJobStatusPanel
         controller={asyncJob}
-        projectName={selectedProject?.project_name ?? selectedProjectId}
-        onRetry={() => void asyncJob.startAsyncAnalysis(selectedProjectId)}
+        projectName={selectedProject?.project_name ?? selectedProjectId ?? "No project selected"}
+        onRetry={() => {
+          if (selectedProjectId) {
+            void asyncJob.startAsyncAnalysis(selectedProjectId);
+          }
+        }}
       />
 
-      {analyzeMutation.isError ? (
+      {analyzeMutation.isError && hasSelectedProject ? (
         <div className="mb-4">
           <ErrorPanel
             title="Project analysis failed"
             error={analyzeMutation.error}
-            onRetry={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
+            onRetry={() => {
+              if (selectedProjectId) {
+                analyzeMutation.mutate({ projectId: selectedProjectId });
+              }
+            }}
             isRetrying={analyzeMutation.isPending}
           />
         </div>
       ) : null}
 
-      {analyzeMutation.isSuccess ? (
+      {mutationSummary ? (
         <Panel className="mb-4 border-success/30 bg-success/5 px-4 py-3 text-xs text-foreground">
           <span className="font-semibold text-success">Static Analysis: Completed</span> for{" "}
           <span className="font-mono font-semibold">
-            {analyzeMutation.data.project_name ?? selectedProjectId}
+            {mutationSummary.project_name ?? selectedProjectId}
           </span>{" "}
-          — {analyzeMutation.data.flags_discovered} flags discovered,{" "}
-          {analyzeMutation.data.graph.nodes} graph nodes, {analyzeMutation.data.graph.edges} edges,{" "}
-          {analyzeMutation.data.risks.high} high-risk / {analyzeMutation.data.risks.medium}{" "}
-          medium-risk interaction(s).
+          — {mutationSummary.flags_discovered} flags discovered, {mutationSummary.graph.nodes} graph
+          nodes, {mutationSummary.graph.edges} edges, {mutationSummary.risks.high} high-risk /{" "}
+          {mutationSummary.risks.medium} medium-risk interaction(s).
           {isUploadedProject ? " Runtime Verification: Not Executed." : ""}
         </Panel>
       ) : null}
 
-      {isLoading ? (
+      {!hasSelectedProject ? (
+        <>
+          <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+            {metrics.map((metric) => (
+              <MetricTile key={metric.label} {...metric} />
+            ))}
+          </div>
+          <NoProjectSelectedPanel onLoadSample={selectSampleProject} />
+        </>
+      ) : isLoading ? (
         <LoadingPanel title="Loading analysis metrics for selected project..." rows={4} />
       ) : primaryError && !summaryData ? (
         <ErrorPanel
@@ -229,8 +287,12 @@ function AnalysisSummaryPage() {
               <Button
                 type="button"
                 size="sm"
-                onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
-                disabled={analyzeMutation.isPending || asyncJob.isActive}
+                onClick={() => {
+                  if (selectedProjectId) {
+                    analyzeMutation.mutate({ projectId: selectedProjectId });
+                  }
+                }}
+                disabled={!selectedProjectId || analyzeMutation.isPending || asyncJob.isActive}
               >
                 <Play />
                 Analyze Project
@@ -239,8 +301,12 @@ function AnalysisSummaryPage() {
                 type="button"
                 size="sm"
                 variant="secondary"
-                onClick={() => void asyncJob.startAsyncAnalysis(selectedProjectId)}
-                disabled={asyncJob.isActive || analyzeMutation.isPending}
+                onClick={() => {
+                  if (selectedProjectId) {
+                    void asyncJob.startAsyncAnalysis(selectedProjectId);
+                  }
+                }}
+                disabled={!selectedProjectId || asyncJob.isActive || analyzeMutation.isPending}
               >
                 <Play />
                 Analyze Async

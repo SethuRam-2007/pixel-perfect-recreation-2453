@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
   AlertTriangle,
@@ -12,7 +12,12 @@ import {
 
 import { AppShell } from "@/components/flaglens/app-shell";
 import { useProjectContext } from "@/components/flaglens/project-context";
-import { EmptyPanel, ErrorPanel, LoadingPanel } from "@/components/flaglens/state-panels";
+import {
+  EmptyPanel,
+  ErrorPanel,
+  LoadingPanel,
+  NoProjectSelectedPanel,
+} from "@/components/flaglens/state-panels";
 import {
   MetricTile,
   PageHeading,
@@ -54,13 +59,24 @@ function toRiskPillStatus(level: RiskInteraction["risk_level"]) {
 
 function RiskAnalysisPage() {
   const navigate = useNavigate();
-  const { selectedProjectId, selectedProject, isUploadedProject } = useProjectContext();
+  const {
+    selectedProjectId,
+    selectedProject,
+    hasSelectedProject,
+    isSampleProject,
+    isUploadedProject,
+    selectSampleProject,
+  } = useProjectContext();
   const risksQuery = useRisksQuery();
   const analyzeMutation = useAnalyzeMutation();
   const generateTestsMutation = useGenerateTestsMutation();
   const [selectedPairId, setSelectedPairId] = useState<string | null>(null);
 
-  const risksData = risksQuery.data;
+  useEffect(() => {
+    setSelectedPairId(null);
+  }, [selectedProjectId]);
+
+  const risksData = hasSelectedProject ? risksQuery.data : null;
   const risks = risksData?.risks ?? [];
   const selectedRisk = risks.find((item) => item.pair_id === selectedPairId) ?? risks[0] ?? null;
 
@@ -68,7 +84,7 @@ function RiskAnalysisPage() {
   const limitations = risksData?.limitations ?? [];
 
   const handleGenerateTests = () => {
-    if (isUploadedProject) return;
+    if (!isSampleProject) return;
     generateTestsMutation.mutate(undefined, {
       onSuccess: () => {
         void navigate({ to: "/tests" });
@@ -79,7 +95,7 @@ function RiskAnalysisPage() {
   return (
     <AppShell>
       <PageHeading
-        eyebrow={`Stage 3 / risk intelligence · ${selectedProject?.project_name ?? selectedProjectId}`}
+        eyebrow={`Stage 3 / risk intelligence · ${selectedProject?.project_name ?? selectedProjectId ?? "No project selected"}`}
         title="Risk Intelligence"
         description="Pairwise feature-flag interaction heuristic scores, shared-state signals, and supporting source evidence from GET /risks."
         actions={
@@ -88,13 +104,17 @@ function RiskAnalysisPage() {
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
-              disabled={analyzeMutation.isPending}
+              onClick={() => {
+                if (selectedProjectId) {
+                  analyzeMutation.mutate({ projectId: selectedProjectId });
+                }
+              }}
+              disabled={!selectedProjectId || analyzeMutation.isPending}
             >
               {analyzeMutation.isPending ? <Loader2 className="animate-spin" /> : <Play />}
               Analyze Project
             </Button>
-            {!isUploadedProject ? (
+            {isSampleProject ? (
               <Button
                 type="button"
                 size="sm"
@@ -108,18 +128,18 @@ function RiskAnalysisPage() {
                 )}
                 {generateTestsMutation.isPending ? "Generating Tests..." : "Generate Tests"}
               </Button>
-            ) : (
+            ) : isUploadedProject ? (
               <Button asChild size="sm" variant="outline">
                 <Link to="/explain">
                   View Explanations <ArrowRight />
                 </Link>
               </Button>
-            )}
+            ) : null}
           </div>
         }
       />
 
-      {generateTestsMutation.isError ? (
+      {generateTestsMutation.isError && isSampleProject ? (
         <div className="mb-4">
           <ErrorPanel
             title="Test generation failed"
@@ -130,7 +150,9 @@ function RiskAnalysisPage() {
         </div>
       ) : null}
 
-      {risksQuery.isLoading ? (
+      {!hasSelectedProject ? (
+        <NoProjectSelectedPanel showWorkspaceLink onLoadSample={selectSampleProject} />
+      ) : risksQuery.isLoading ? (
         <LoadingPanel title="Loading live risk intelligence from GET /risks..." rows={5} />
       ) : risksQuery.isError ? (
         <ErrorPanel
@@ -147,8 +169,12 @@ function RiskAnalysisPage() {
             <Button
               type="button"
               size="sm"
-              onClick={() => analyzeMutation.mutate({ projectId: selectedProjectId })}
-              disabled={analyzeMutation.isPending}
+              onClick={() => {
+                if (selectedProjectId) {
+                  analyzeMutation.mutate({ projectId: selectedProjectId });
+                }
+              }}
+              disabled={!selectedProjectId || analyzeMutation.isPending}
             >
               <Play />
               Analyze Project

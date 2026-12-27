@@ -21,7 +21,7 @@ export type AsyncJobUiState =
   "idle" | "submitting" | "queued" | "running" | "succeeded" | "failed" | "expired";
 
 export interface AsyncAnalysisJobSnapshot {
-  projectId: string;
+  projectId: string | null;
   uiState: AsyncJobUiState;
   job: AnalysisJobResponse | null;
   result: AnalyzeResponse | null;
@@ -43,7 +43,7 @@ export interface AsyncAnalysisJobController extends AsyncAnalysisJobSnapshot {
   resetJobState: () => void;
 }
 
-function createIdleSnapshot(projectId: string): AsyncAnalysisJobSnapshot {
+function createIdleSnapshot(projectId: string | null): AsyncAnalysisJobSnapshot {
   return {
     projectId,
     uiState: "idle",
@@ -102,7 +102,7 @@ export function useAsyncAnalysisJob(
     }
   }, [clearPollTimer]);
 
-  const previousProjectRef = useRef(selectedProjectId);
+  const previousProjectRef = useRef<string | null>(selectedProjectId);
   useEffect(() => {
     if (!isAuthenticated) {
       cancelActiveRun();
@@ -117,13 +117,6 @@ export function useAsyncAnalysisJob(
       setSnapshot(createIdleSnapshot(selectedProjectId));
     }
   }, [selectedProjectId, cancelActiveRun]);
-
-  useEffect(() => {
-    if (!isAuthenticated) {
-      cancelActiveRun();
-      setSnapshot(createIdleSnapshot(selectedProjectId));
-    }
-  }, [isAuthenticated, selectedProjectId, cancelActiveRun]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -356,10 +349,10 @@ export function useAsyncAnalysisJob(
 
   const startAsyncAnalysis = useCallback(
     async (overrideProjectId?: string) => {
-      if (!isAuthenticated) {
+      const targetProjectId = overrideProjectId ?? currentProjectRef.current;
+      if (!isAuthenticated || !targetProjectId) {
         return;
       }
-      const targetProjectId = overrideProjectId ?? currentProjectRef.current;
       if (inFlightRef.current) {
         return;
       }

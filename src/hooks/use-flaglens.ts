@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useOptionalAuthContext } from "@/components/flaglens/auth-context";
@@ -11,21 +12,34 @@ import type {
   GeneratedTestsResponse,
   GraphResponse,
   HealthResponse,
+  ProjectsListResponse,
   RisksResponse,
   UploadProjectResponse,
   VerificationResultsResponse,
 } from "@/lib/flaglens-types";
 
+const UNSELECTED_KEY = "__no_project__";
+
 export const flaglensKeys = {
   health: ["flaglens", "health"] as const,
-  analysis: (projectId: string) => ["flaglens", projectId, "analysis"] as const,
-  flags: (projectId: string) => ["flaglens", projectId, "flags"] as const,
-  graph: (projectId: string) => ["flaglens", projectId, "graph"] as const,
-  risks: (projectId: string) => ["flaglens", projectId, "risks"] as const,
-  generatedTests: (projectId: string) => ["flaglens", projectId, "generatedTests"] as const,
-  results: (projectId: string) => ["flaglens", projectId, "results"] as const,
-  explanations: (projectId: string) => ["flaglens", projectId, "explanations"] as const,
+  analysis: (projectId: string | null) =>
+    ["flaglens", projectId ?? UNSELECTED_KEY, "analysis"] as const,
+  flags: (projectId: string | null) => ["flaglens", projectId ?? UNSELECTED_KEY, "flags"] as const,
+  graph: (projectId: string | null) => ["flaglens", projectId ?? UNSELECTED_KEY, "graph"] as const,
+  risks: (projectId: string | null) => ["flaglens", projectId ?? UNSELECTED_KEY, "risks"] as const,
+  generatedTests: (projectId: string | null) =>
+    ["flaglens", projectId ?? UNSELECTED_KEY, "generatedTests"] as const,
+  results: (projectId: string | null) =>
+    ["flaglens", projectId ?? UNSELECTED_KEY, "results"] as const,
+  explanations: (projectId: string | null) =>
+    ["flaglens", projectId ?? UNSELECTED_KEY, "explanations"] as const,
 };
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new DOMException("The operation was aborted.", "AbortError");
+  }
+}
 
 export function useHealthQuery() {
   return useQuery<HealthResponse>({
@@ -38,13 +52,19 @@ export function useHealthQuery() {
 
 export function useAnalysisSummaryQuery() {
   const { selectedProjectId } = useProjectContext();
+  const isAuthenticated = useOptionalAuthContext()?.isAuthenticated ?? true;
   const queryClient = useQueryClient();
   return useQuery<AnalyzeResponse | null>({
     queryKey: flaglensKeys.analysis(selectedProjectId),
-    queryFn: async () =>
-      queryClient.getQueryData<AnalyzeResponse | null>(flaglensKeys.analysis(selectedProjectId)) ??
-      null,
-    enabled: false,
+    queryFn: async () => {
+      if (!selectedProjectId) return null;
+      return (
+        queryClient.getQueryData<AnalyzeResponse | null>(
+          flaglensKeys.analysis(selectedProjectId),
+        ) ?? null
+      );
+    },
+    enabled: isAuthenticated && Boolean(selectedProjectId),
     staleTime: Infinity,
   });
 }
@@ -54,17 +74,20 @@ export function useFlagsQuery() {
   const isAuthenticated = useOptionalAuthContext()?.isAuthenticated ?? true;
   return useQuery<FlagsResponse | null>({
     queryKey: flaglensKeys.flags(selectedProjectId),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
+      if (!selectedProjectId) return null;
       try {
-        return await flaglensApi.getFlags(selectedProjectId);
+        const res = await flaglensApi.getFlags(selectedProjectId, { signal });
+        throwIfAborted(signal);
+        return res;
       } catch (error) {
-        if (isNotFoundError(error) && selectedProjectId !== SAMPLE_PROJECT_ID) {
+        if (isNotFoundError(error)) {
           return null;
         }
         throw error;
       }
     },
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && Boolean(selectedProjectId),
     retry: false,
     staleTime: 30_000,
   });
@@ -75,17 +98,20 @@ export function useGraphQuery() {
   const isAuthenticated = useOptionalAuthContext()?.isAuthenticated ?? true;
   return useQuery<GraphResponse | null>({
     queryKey: flaglensKeys.graph(selectedProjectId),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
+      if (!selectedProjectId) return null;
       try {
-        return await flaglensApi.getGraph(selectedProjectId);
+        const res = await flaglensApi.getGraph(selectedProjectId, { signal });
+        throwIfAborted(signal);
+        return res;
       } catch (error) {
-        if (isNotFoundError(error) && selectedProjectId !== SAMPLE_PROJECT_ID) {
+        if (isNotFoundError(error)) {
           return null;
         }
         throw error;
       }
     },
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && Boolean(selectedProjectId),
     retry: false,
     staleTime: 30_000,
   });
@@ -96,17 +122,20 @@ export function useRisksQuery() {
   const isAuthenticated = useOptionalAuthContext()?.isAuthenticated ?? true;
   return useQuery<RisksResponse | null>({
     queryKey: flaglensKeys.risks(selectedProjectId),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
+      if (!selectedProjectId) return null;
       try {
-        return await flaglensApi.getRisks(selectedProjectId);
+        const res = await flaglensApi.getRisks(selectedProjectId, { signal });
+        throwIfAborted(signal);
+        return res;
       } catch (error) {
-        if (isNotFoundError(error) && selectedProjectId !== SAMPLE_PROJECT_ID) {
+        if (isNotFoundError(error)) {
           return null;
         }
         throw error;
       }
     },
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && Boolean(selectedProjectId),
     retry: false,
     staleTime: 30_000,
   });
@@ -114,14 +143,19 @@ export function useRisksQuery() {
 
 export function useGeneratedTestsQuery() {
   const { selectedProjectId } = useProjectContext();
+  const isAuthenticated = useOptionalAuthContext()?.isAuthenticated ?? true;
   const queryClient = useQueryClient();
   return useQuery<GeneratedTestsResponse | null>({
     queryKey: flaglensKeys.generatedTests(selectedProjectId),
-    queryFn: async () =>
-      queryClient.getQueryData<GeneratedTestsResponse | null>(
-        flaglensKeys.generatedTests(selectedProjectId),
-      ) ?? null,
-    enabled: false,
+    queryFn: async () => {
+      if (!selectedProjectId) return null;
+      return (
+        queryClient.getQueryData<GeneratedTestsResponse | null>(
+          flaglensKeys.generatedTests(selectedProjectId),
+        ) ?? null
+      );
+    },
+    enabled: isAuthenticated && Boolean(selectedProjectId),
     staleTime: Infinity,
   });
 }
@@ -131,9 +165,12 @@ export function useResultsQuery() {
   const isAuthenticated = useOptionalAuthContext()?.isAuthenticated ?? true;
   return useQuery<VerificationResultsResponse | null>({
     queryKey: flaglensKeys.results(selectedProjectId),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
+      if (!selectedProjectId) return null;
       try {
-        return await flaglensApi.getResults(selectedProjectId);
+        const res = await flaglensApi.getResults(selectedProjectId, { signal });
+        throwIfAborted(signal);
+        return res;
       } catch (error) {
         if (isNotFoundError(error)) {
           return null;
@@ -141,7 +178,7 @@ export function useResultsQuery() {
         throw error;
       }
     },
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && Boolean(selectedProjectId),
     retry: false,
     staleTime: 30_000,
   });
@@ -152,9 +189,12 @@ export function useExplanationsQuery() {
   const isAuthenticated = useOptionalAuthContext()?.isAuthenticated ?? true;
   return useQuery<ExplanationsResponse | null>({
     queryKey: flaglensKeys.explanations(selectedProjectId),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
+      if (!selectedProjectId) return null;
       try {
-        return await flaglensApi.getExplanations(selectedProjectId);
+        const res = await flaglensApi.getExplanations(selectedProjectId, { signal });
+        throwIfAborted(signal);
+        return res;
       } catch (error) {
         if (isNotFoundError(error)) {
           return null;
@@ -162,7 +202,7 @@ export function useExplanationsQuery() {
         throw error;
       }
     },
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && Boolean(selectedProjectId),
     retry: false,
     staleTime: 30_000,
   });
@@ -174,38 +214,35 @@ export function useUploadProjectMutation() {
   return useMutation<UploadProjectResponse, Error, { file: File; projectName?: string }>({
     mutationFn: ({ file, projectName }) => flaglensApi.uploadProject(file, projectName),
     onSuccess: (data) => {
-      queryClient.setQueryData<import("@/lib/flaglens-types").ProjectsListResponse>(
-        projectsQueryKey,
-        (prev) => {
-          const summary: import("@/lib/flaglens-types").ProjectSummary = {
-            project_id: data.project_id,
-            project_name: data.project_name,
-            archive_filename: data.archive_filename,
-            source_type: "uploaded",
-            execution_allowed: false,
-            upload_status: data.upload_status,
-            uploaded_at: new Date().toISOString(),
-            accepted_python_files: data.accepted_python_files,
-            accepted_files: data.accepted_files,
-            skipped_files: data.skipped_files,
-            warnings: data.warnings,
-            validation_errors: data.validation_errors,
-            total_bytes: 0,
-            total_lines: null,
-            analysis_status: "pending",
-            static_analysis_status: "Pending",
-            runtime_verification_status: "Not Executed",
-            analyzed_at: null,
-            analysis_error: null,
-            evaluation: null,
-          };
-          if (!prev) {
-            return { total: 1, projects: [summary] };
-          }
-          const filtered = prev.projects.filter((p) => p.project_id !== data.project_id);
-          return { total: filtered.length + 1, projects: [summary, ...filtered] };
-        },
-      );
+      queryClient.setQueryData<ProjectsListResponse>(projectsQueryKey, (prev) => {
+        const summary: import("@/lib/flaglens-types").ProjectSummary = {
+          project_id: data.project_id,
+          project_name: data.project_name,
+          archive_filename: data.archive_filename,
+          source_type: "uploaded",
+          execution_allowed: false,
+          upload_status: data.upload_status,
+          uploaded_at: new Date().toISOString(),
+          accepted_python_files: data.accepted_python_files,
+          accepted_files: data.accepted_files,
+          skipped_files: data.skipped_files,
+          warnings: data.warnings,
+          validation_errors: data.validation_errors,
+          total_bytes: 0,
+          total_lines: null,
+          analysis_status: "pending",
+          static_analysis_status: "Pending",
+          runtime_verification_status: "Not Executed",
+          analyzed_at: null,
+          analysis_error: null,
+          evaluation: null,
+        };
+        if (!prev) {
+          return { total: 1, projects: [summary] };
+        }
+        const filtered = prev.projects.filter((p) => p.project_id !== data.project_id);
+        return { total: filtered.length + 1, projects: [summary, ...filtered] };
+      });
       setSelectedProjectId(data.project_id);
       void queryClient.invalidateQueries({ queryKey: projectsQueryKey });
     },
@@ -215,18 +252,49 @@ export function useUploadProjectMutation() {
 export function useAnalyzeMutation() {
   const { selectedProjectId } = useProjectContext();
   const queryClient = useQueryClient();
-  return useMutation<
+  const currentProjectRef = useRef<string | null>(selectedProjectId);
+  currentProjectRef.current = selectedProjectId;
+  const abortRef = useRef<AbortController | null>(null);
+  const requestEpochRef = useRef(0);
+
+  const mutation = useMutation<
     AnalyzeResponse,
     Error,
     { projectId?: string; sourceDir?: string } | undefined
   >({
-    mutationFn: (opts) =>
-      flaglensApi.analyze({
-        projectId: opts?.projectId ?? selectedProjectId,
+    mutationFn: async (opts) => {
+      const targetId = opts?.projectId ?? currentProjectRef.current;
+      if (!targetId) {
+        throw new Error("Select or upload a Python project before running analysis.");
+      }
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
+      const controller = new AbortController();
+      abortRef.current = controller;
+      requestEpochRef.current += 1;
+      const epoch = requestEpochRef.current;
+
+      const data = await flaglensApi.analyze({
+        projectId: targetId,
         ...(opts?.sourceDir ? { sourceDir: opts.sourceDir } : {}),
-      }),
+        signal: controller.signal,
+      });
+
+      if (
+        controller.signal.aborted ||
+        requestEpochRef.current !== epoch ||
+        currentProjectRef.current !== targetId
+      ) {
+        throw new DOMException("Stale project analysis ignored.", "AbortError");
+      }
+      return data;
+    },
     onSuccess: (data, vars) => {
-      const targetId = vars?.projectId ?? data.project_id ?? selectedProjectId;
+      const targetId = vars?.projectId ?? data.project_id ?? currentProjectRef.current;
+      if (!targetId || currentProjectRef.current !== targetId) {
+        return;
+      }
       queryClient.setQueryData(flaglensKeys.analysis(targetId), data);
       void queryClient.invalidateQueries({ queryKey: projectsQueryKey });
       void queryClient.invalidateQueries({ queryKey: flaglensKeys.health });
@@ -237,43 +305,133 @@ export function useAnalyzeMutation() {
       void queryClient.invalidateQueries({ queryKey: flaglensKeys.results(targetId) });
     },
   });
+
+  useEffect(() => {
+    requestEpochRef.current += 1;
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    mutation.reset();
+    // Reset only when active workspace changes so previous project status/errors do not leak.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedProjectId]);
+
+  return mutation;
 }
 
 export function useGenerateTestsMutation() {
   const { selectedProjectId } = useProjectContext();
   const queryClient = useQueryClient();
-  return useMutation<GeneratedTestsResponse, Error, void>({
-    mutationFn: () => flaglensApi.generateTests(selectedProjectId),
+  const currentProjectRef = useRef<string | null>(selectedProjectId);
+  currentProjectRef.current = selectedProjectId;
+  const abortRef = useRef<AbortController | null>(null);
+
+  const mutation = useMutation<GeneratedTestsResponse, Error, void>({
+    mutationFn: async () => {
+      const targetId = currentProjectRef.current;
+      if (targetId !== SAMPLE_PROJECT_ID) {
+        throw new Error("Test generation is restricted to the trusted bundled sample application.");
+      }
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const data = await flaglensApi.generateTests(targetId, { signal: controller.signal });
+      if (controller.signal.aborted || currentProjectRef.current !== targetId) {
+        throw new DOMException("Stale test generation ignored.", "AbortError");
+      }
+      return data;
+    },
     onSuccess: (data) => {
-      queryClient.setQueryData(flaglensKeys.generatedTests(selectedProjectId), data);
-      void queryClient.invalidateQueries({ queryKey: flaglensKeys.risks(selectedProjectId) });
+      if (currentProjectRef.current !== SAMPLE_PROJECT_ID) return;
+      queryClient.setQueryData(flaglensKeys.generatedTests(SAMPLE_PROJECT_ID), data);
+      void queryClient.invalidateQueries({ queryKey: flaglensKeys.risks(SAMPLE_PROJECT_ID) });
     },
   });
+
+  useEffect(() => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    mutation.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedProjectId]);
+
+  return mutation;
 }
 
 export function useRunTestsMutation() {
   const { selectedProjectId } = useProjectContext();
   const queryClient = useQueryClient();
-  return useMutation<VerificationResultsResponse, Error, void>({
-    mutationFn: () => flaglensApi.runTests(selectedProjectId),
+  const currentProjectRef = useRef<string | null>(selectedProjectId);
+  currentProjectRef.current = selectedProjectId;
+  const abortRef = useRef<AbortController | null>(null);
+
+  const mutation = useMutation<VerificationResultsResponse, Error, void>({
+    mutationFn: async () => {
+      const targetId = currentProjectRef.current;
+      if (targetId !== SAMPLE_PROJECT_ID) {
+        throw new Error(
+          "Runtime test execution is restricted to the trusted bundled sample application.",
+        );
+      }
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const data = await flaglensApi.runTests(targetId, { signal: controller.signal });
+      if (controller.signal.aborted || currentProjectRef.current !== targetId) {
+        throw new DOMException("Stale test execution ignored.", "AbortError");
+      }
+      return data;
+    },
     onSuccess: (data) => {
-      queryClient.setQueryData(flaglensKeys.results(selectedProjectId), data);
+      if (currentProjectRef.current !== SAMPLE_PROJECT_ID) return;
+      queryClient.setQueryData(flaglensKeys.results(SAMPLE_PROJECT_ID), data);
       void queryClient.invalidateQueries({ queryKey: projectsQueryKey });
       void queryClient.invalidateQueries({
-        queryKey: flaglensKeys.explanations(selectedProjectId),
+        queryKey: flaglensKeys.explanations(SAMPLE_PROJECT_ID),
       });
     },
   });
+
+  useEffect(() => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    mutation.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedProjectId]);
+
+  return mutation;
 }
 
 export function useDeleteProjectMutation() {
-  const { setSelectedProjectId } = useProjectContext();
+  const { selectedProjectId, setSelectedProjectId } = useProjectContext();
   const queryClient = useQueryClient();
+  const selectedRef = useRef<string | null>(selectedProjectId);
+  selectedRef.current = selectedProjectId;
+
   return useMutation<DeleteProjectResponse, Error, string>({
     mutationFn: (projectId) => flaglensApi.deleteProject(projectId),
+    onMutate: async (projectId) => {
+      await queryClient.cancelQueries({ queryKey: ["flaglens", projectId] });
+    },
     onSuccess: (_data, projectId) => {
-      setSelectedProjectId(SAMPLE_PROJECT_ID);
+      if (selectedRef.current === projectId) {
+        setSelectedProjectId(null);
+      }
       queryClient.removeQueries({ queryKey: ["flaglens", projectId] });
+      queryClient.setQueryData<ProjectsListResponse>(projectsQueryKey, (prev) => {
+        if (!prev) return prev;
+        const filtered = prev.projects.filter((p) => p.project_id !== projectId);
+        return { total: filtered.length, projects: filtered };
+      });
       void queryClient.invalidateQueries({ queryKey: projectsQueryKey });
     },
   });

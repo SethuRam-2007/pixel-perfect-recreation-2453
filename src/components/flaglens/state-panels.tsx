@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
 import { AlertTriangle, CircleDashed, Loader2, RefreshCw } from "lucide-react";
 
 import { Panel } from "@/components/flaglens/visuals";
@@ -111,5 +112,32 @@ export function EmptyPanel({
         {action ? <div className="flex shrink-0 items-center gap-2">{action}</div> : null}
       </div>
     </Panel>
+  );
+}
+
+export function NoProjectSelectedPanel({
+  onLoadSample,
+  showWorkspaceLink = false,
+}: {
+  onLoadSample: () => void;
+  showWorkspaceLink?: boolean;
+}) {
+  return (
+    <EmptyPanel
+      title="No project selected"
+      description="Upload a Python project (.zip), choose an existing workspace from the project selector, or explicitly load the bundled Sample Demo to view analysis results."
+      action={
+        <div className="flex flex-wrap items-center gap-2">
+          {showWorkspaceLink ? (
+            <Button asChild size="sm">
+              <Link to="/">Go to Workspace</Link>
+            </Button>
+          ) : null}
+          <Button type="button" size="sm" variant="outline" onClick={onLoadSample}>
+            Load Sample Demo
+          </Button>
+        </div>
+      }
+    />
   );
 }
