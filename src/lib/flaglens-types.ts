@@ -132,7 +132,7 @@ export interface GraphNode {
   file?: string;
 }
 
-export type GraphEdgeRelation = "calls" | "checks" | "defined_in";
+export type GraphEdgeRelation = "calls" | "checks" | "defined_in" | "dispatches_async";
 
 export interface GraphEdge {
   source: string;

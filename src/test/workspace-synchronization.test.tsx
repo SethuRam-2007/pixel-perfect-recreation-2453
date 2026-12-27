@@ -768,4 +768,54 @@ describe("FlagLens clean workspace & project synchronization", () => {
     });
     expect(forbiddenCalls).toHaveLength(0);
   });
+
+  it("renders dispatches_async Celery edges visually and filters via Async Dispatch button", async () => {
+    setAuthToken("valid.token");
+    const projectsList = [makeProjectSummary("proj_async", "Async Celery App", "uploaded")];
+    const baseFix = makeFixtures("proj_async", "Async Celery App", ["UI_SWITCH", "BG_FLAG"]);
+    baseFix.graph = {
+      nodes: [
+        { id: "flag:UI_SWITCH", kind: "flag", label: "UI_SWITCH" },
+        { id: "flag:BG_FLAG", kind: "flag", label: "BG_FLAG" },
+        { id: "function:app.py:view_fn", kind: "function", label: "view_fn", file: "app.py" },
+        { id: "function:app.py:bg_task", kind: "function", label: "bg_task", file: "app.py" },
+      ],
+      edges: [
+        { source: "flag:UI_SWITCH", target: "function:app.py:view_fn", relation: "checks" },
+        { source: "flag:BG_FLAG", target: "function:app.py:bg_task", relation: "checks" },
+        {
+          source: "function:app.py:view_fn",
+          target: "function:app.py:bg_task",
+          relation: "dispatches_async",
+        },
+      ],
+      shared_variables: [],
+    };
+    const fixtures = { proj_async: baseFix };
+
+    buildStandardFetchMock(projectsList, fixtures);
+    await renderRoutedApp("/graph");
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Active workspace")).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText("Active workspace"), {
+      target: { value: "proj_async" },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Asynchronous Celery Dispatches")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("async-dispatch-edge")).toBeInTheDocument();
+    expect(
+      screen.getByText(/execution order and cross-process timing are not guaranteed/i),
+    ).toBeInTheDocument();
+
+    const asyncFilterBtn = screen.getByRole("button", { name: "Async Dispatch" });
+    fireEvent.click(asyncFilterBtn);
+
+    expect(screen.getByText("1 of 3 edges")).toBeInTheDocument();
+    expect(screen.getByText("Async Dispatch (dispatches_async)")).toBeInTheDocument();
+  });
 });

@@ -176,6 +176,12 @@
   stroke-dasharray: 4 5;
 }
 
+.graph-edge-async {
+  stroke: var(--chart-5);
+  stroke-width: 2.25;
+  stroke-dasharray: 6 3;
+}
+
 .graph-edge-shared {
   stroke: var(--warning);
   stroke-width: 2.5;
@@ -183,6 +189,10 @@
 
 .graph-arrow {
   fill: var(--primary);
+}
+
+.graph-arrow-async {
+  fill: var(--chart-5);
 }
 
 .graph-arrow-shared {

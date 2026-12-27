@@ -63,7 +63,7 @@ function DependencyGraphPage() {
   const [zoom, setZoom] = useState(1);
   const [nodeKindFilter, setNodeKindFilter] = useState<"all" | "flag" | "function" | "file">("all");
   const [edgeRelationFilter, setEdgeRelationFilter] = useState<
-    "all" | "checks" | "calls" | "defined_in"
+    "all" | "checks" | "calls" | "dispatches_async" | "defined_in"
   >("all");
 
   useEffect(() => {
@@ -89,6 +89,7 @@ function DependencyGraphPage() {
 
     const checkEdges = graph.edges.filter((e) => e.relation === "checks");
     const callEdges = graph.edges.filter((e) => e.relation === "calls");
+    const asyncDispatchEdges = graph.edges.filter((e) => e.relation === "dispatches_async");
 
     const flagEntryPairs = checkEdges
       .map((edge) => ({
@@ -125,6 +126,7 @@ function DependencyGraphPage() {
       fileNodes,
       checkEdges,
       callEdges,
+      asyncDispatchEdges,
       flagEntryPairs,
       primaryOrchestrator,
       sharedWithFlags,
@@ -337,6 +339,10 @@ function DependencyGraphPage() {
                   Orchestrator (`calls`)
                 </span>
                 <span className="flex items-center gap-2">
+                  <i className="h-0.5 w-3.5 border-t-2 border-dashed border-chart-5" />
+                  Async dispatch (`dispatches_async`, order not guaranteed)
+                </span>
+                <span className="flex items-center gap-2">
                   <i className="size-2 rounded-full bg-warning" />
                   Shared variable path
                 </span>
@@ -458,6 +464,34 @@ function DependencyGraphPage() {
             </div>
           </Panel>
 
+          {derived.asyncDispatchEdges.length > 0 ? (
+            <Panel className="mt-4 border-chart-5/35 bg-chart-5/5 p-4 sm:p-5">
+              <SectionHeading
+                title="Asynchronous Celery Dispatches"
+                detail={`${derived.asyncDispatchEdges.length} queued task dispatch edge(s) — execution order and cross-process timing are not guaranteed`}
+              />
+              <div className="flex flex-wrap gap-2">
+                {derived.asyncDispatchEdges.map((edge) => {
+                  const sourceLabel = derived.nodesById.get(edge.source)?.label ?? edge.source;
+                  const targetLabel = derived.nodesById.get(edge.target)?.label ?? edge.target;
+                  return (
+                    <span
+                      key={`${edge.source}:async:${edge.target}`}
+                      className="inline-flex items-center gap-1.5 rounded-sm border border-chart-5/40 bg-background px-2.5 py-1 font-mono text-[11px] text-foreground"
+                    >
+                      <span>{sourceLabel}()</span>
+                      <span className="text-chart-5" aria-hidden="true">
+                        ⇢
+                      </span>
+                      <span>{targetLabel}()</span>
+                      <span className="text-[10px] text-chart-5">(async)</span>
+                    </span>
+                  );
+                })}
+              </div>
+            </Panel>
+          ) : null}
+
           <div className="mt-4 grid gap-4 lg:grid-cols-2">
             <Panel className="overflow-hidden">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3 sm:px-5">
@@ -512,16 +546,24 @@ function DependencyGraphPage() {
                   detail={`${filteredEdges.length} of ${graph.edges.length} edges`}
                 />
                 <div className="flex flex-wrap gap-1">
-                  {(["all", "checks", "calls", "defined_in"] as const).map((relation) => (
+                  {(
+                    [
+                      { value: "all", label: "all" },
+                      { value: "checks", label: "checks" },
+                      { value: "calls", label: "calls" },
+                      { value: "dispatches_async", label: "Async Dispatch" },
+                      { value: "defined_in", label: "defined_in" },
+                    ] as const
+                  ).map((relation) => (
                     <Button
-                      key={relation}
+                      key={relation.value}
                       type="button"
                       size="sm"
-                      variant={edgeRelationFilter === relation ? "secondary" : "ghost"}
+                      variant={edgeRelationFilter === relation.value ? "secondary" : "ghost"}
                       className="h-7 px-2 text-[10px]"
-                      onClick={() => setEdgeRelationFilter(relation)}
+                      onClick={() => setEdgeRelationFilter(relation.value)}
                     >
-                      {relation}
+                      {relation.label}
                     </Button>
                   ))}
                 </div>
@@ -530,16 +572,26 @@ function DependencyGraphPage() {
                 {filteredEdges.map((edge) => {
                   const sourceLabel = derived.nodesById.get(edge.source)?.label ?? edge.source;
                   const targetLabel = derived.nodesById.get(edge.target)?.label ?? edge.target;
+                  const isAsync = edge.relation === "dispatches_async";
                   return (
                     <div
                       key={`${edge.source}:${edge.relation}:${edge.target}`}
                       className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs sm:px-5"
                     >
                       <div className="min-w-0 truncate font-mono text-[11px] text-foreground">
-                        {sourceLabel} <span className="text-primary">→</span> {targetLabel}
+                        {sourceLabel}{" "}
+                        <span className={isAsync ? "text-chart-5" : "text-primary"}>
+                          {isAsync ? "⇢" : "→"}
+                        </span>{" "}
+                        {targetLabel}
                       </div>
-                      <Badge variant="outline" className="shrink-0 font-mono text-[10px]">
-                        {edge.relation}
+                      <Badge
+                        variant="outline"
+                        className={`shrink-0 font-mono text-[10px] ${
+                          isAsync ? "border-dashed border-chart-5/60 text-chart-5" : ""
+                        }`}
+                      >
+                        {isAsync ? "Async Dispatch (dispatches_async)" : edge.relation}
                       </Badge>
                     </div>
                   );
@@ -572,6 +624,7 @@ function LiveGraphCanvas({
     flagEntryPairs: Array<{ flag: GraphNode; fn: GraphNode }>;
     primaryOrchestrator: GraphNode | undefined;
     callEdges: GraphEdge[];
+    asyncDispatchEdges: GraphEdge[];
     sharedWithFlags: SharedVariable[];
     primarySharedVar: SharedVariable | undefined;
   };
@@ -609,6 +662,17 @@ function LiveGraphCanvas({
       .filter((edge) => edge.source === derived.primaryOrchestrator?.id)
       .map((edge) => edge.target),
   );
+  const orchestratorAsyncTargets = new Set(
+    derived.asyncDispatchEdges
+      .filter((edge) => edge.source === derived.primaryOrchestrator?.id)
+      .map((edge) => edge.target),
+  );
+  const fnRowIndex = new Map<string, number>();
+  derived.flagEntryPairs.forEach((pair, idx) => {
+    if (!fnRowIndex.has(pair.fn.id)) {
+      fnRowIndex.set(pair.fn.id, idx);
+    }
+  });
 
   return (
     <div className="overflow-auto p-4 sm:p-5">
@@ -635,6 +699,16 @@ function LiveGraphCanvas({
               orient="auto"
             >
               <path d="M0 0L7 3.5L0 7Z" className="graph-arrow" />
+            </marker>
+            <marker
+              id="async-arrow"
+              markerWidth="7"
+              markerHeight="7"
+              refX="6"
+              refY="3.5"
+              orient="auto"
+            >
+              <path d="M0 0L7 3.5L0 7Z" className="graph-arrow-async" />
             </marker>
             <marker
               id="shared-arrow"
@@ -665,7 +739,33 @@ function LiveGraphCanvas({
                     markerEnd="url(#dependency-arrow)"
                   />
                 ) : null}
+                {derived.primaryOrchestrator && orchestratorAsyncTargets.has(pair.fn.id) ? (
+                  <path
+                    d={`M760 ${orchestratorMid} C665 ${orchestratorMid} 640 ${yMid} 555 ${yMid}`}
+                    className="graph-edge graph-edge-async"
+                    markerEnd="url(#async-arrow)"
+                    data-testid="async-dispatch-edge"
+                  />
+                ) : null}
               </g>
+            );
+          })}
+
+          {derived.asyncDispatchEdges.map((edge, idx) => {
+            if (edge.source === derived.primaryOrchestrator?.id) return null;
+            const sIdx = fnRowIndex.get(edge.source);
+            const tIdx = fnRowIndex.get(edge.target);
+            if (sIdx === undefined || tIdx === undefined || sIdx === tIdx) return null;
+            const yStart = 94 + sIdx * 112;
+            const yEnd = 94 + tIdx * 112;
+            return (
+              <path
+                key={`async-fn-${edge.source}-${edge.target}-${idx}`}
+                d={`M555 ${yStart} C622 ${yStart} 622 ${yEnd} 555 ${yEnd}`}
+                className="graph-edge graph-edge-async"
+                markerEnd="url(#async-arrow)"
+                data-testid="async-dispatch-edge"
+              />
             );
           })}
 
