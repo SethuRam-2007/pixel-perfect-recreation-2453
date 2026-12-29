@@ -13,6 +13,11 @@ import {
 import { AppShell } from "@/components/flaglens/app-shell";
 import { useProjectContext } from "@/components/flaglens/project-context";
 import {
+  AdditionalFlagConditionsSection,
+  EvidenceCard,
+  SuggestedVerificationSection,
+} from "@/components/flaglens/risk-evidence-sections";
+import {
   EmptyPanel,
   ErrorPanel,
   LoadingPanel,
@@ -28,7 +33,12 @@ import {
 } from "@/components/flaglens/visuals";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useAnalyzeMutation, useGenerateTestsMutation, useRisksQuery } from "@/hooks/use-flaglens";
+import {
+  useAnalyzeMutation,
+  useFlagsQuery,
+  useGenerateTestsMutation,
+  useRisksQuery,
+} from "@/hooks/use-flaglens";
 import { riskLevelToPillStatus } from "@/lib/flaglens-api";
 
 export const Route = createFileRoute("/risks")({
@@ -62,6 +72,7 @@ function RiskAnalysisPage() {
     selectSampleProject,
   } = useProjectContext();
   const risksQuery = useRisksQuery();
+  const flagsQuery = useFlagsQuery();
   const analyzeMutation = useAnalyzeMutation();
   const generateTestsMutation = useGenerateTestsMutation();
   const [selectedPairId, setSelectedPairId] = useState<string | null>(null);
@@ -71,8 +82,21 @@ function RiskAnalysisPage() {
   }, [selectedProjectId]);
 
   const risksData = hasSelectedProject ? risksQuery.data : null;
+  const flagsData =
+    hasSelectedProject &&
+    flagsQuery.data &&
+    (!flagsQuery.data.project_id || flagsQuery.data.project_id === selectedProjectId)
+      ? flagsQuery.data
+      : null;
   const risks = risksData?.risks ?? [];
   const selectedRisk = risks.find((item) => item.pair_id === selectedPairId) ?? risks[0] ?? null;
+  const selectedUnsupportedPatterns = selectedRisk
+    ? (flagsData?.unsupported_patterns ?? []).filter(
+        (item) =>
+          selectedRisk.affected_modules.length === 0 ||
+          selectedRisk.affected_modules.includes(item.file_name),
+      )
+    : [];
 
   const warnings = risksData?.warnings ?? [];
   const limitations = risksData?.limitations ?? [];
@@ -356,33 +380,7 @@ function RiskAnalysisPage() {
                   {selectedRisk.evidence.length > 0 ? (
                     <div className="space-y-3">
                       {selectedRisk.evidence.map((ev) => (
-                        <div
-                          key={ev.evidence_id}
-                          className="border border-border bg-background p-4"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              <Badge variant="outline" className="font-mono text-[10px]">
-                                {ev.signal_type}
-                              </Badge>
-                              <span className="font-mono text-[11px] text-primary">
-                                {ev.file_path}:{ev.function_name}
-                                {ev.line_number ? `:${ev.line_number}` : ""}
-                              </span>
-                            </div>
-                            <span className="font-mono text-[11px] font-semibold text-foreground">
-                              {ev.severity} (+{ev.points} pts)
-                            </span>
-                          </div>
-                          <p className="mt-2 text-xs leading-5 text-muted-foreground">
-                            {ev.summary}
-                          </p>
-                          {ev.graph_path.length > 0 ? (
-                            <p className="mt-2 font-mono text-[10px] text-muted-foreground">
-                              Path: {ev.graph_path.join(" → ")}
-                            </p>
-                          ) : null}
-                        </div>
+                        <EvidenceCard key={ev.evidence_id} ev={ev} />
                       ))}
                     </div>
                   ) : (
@@ -391,6 +389,40 @@ function RiskAnalysisPage() {
                       between these two flags.
                     </p>
                   )}
+
+                  <AdditionalFlagConditionsSection
+                    multiFlagContext={selectedRisk.multi_flag_context}
+                    unsupportedPatterns={selectedUnsupportedPatterns}
+                  />
+
+                  {flagsQuery.isLoading && !flagsData ? (
+                    <p
+                      role="status"
+                      className="mt-3 flex items-center gap-1.5 text-[11px] text-muted-foreground"
+                    >
+                      <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                      <span>Loading optional flag metadata for unsupported static patterns...</span>
+                    </p>
+                  ) : flagsQuery.isError ? (
+                    <div
+                      role="status"
+                      className="mt-3 flex items-start gap-2 border border-warning/35 bg-warning/5 px-3 py-2 text-[11px] text-muted-foreground"
+                    >
+                      <AlertTriangle
+                        className="mt-0.5 size-3.5 shrink-0 text-warning"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        Optional flag metadata unavailable (GET /flags failed). Risk findings remain
+                        visible, and unsupported static patterns could not be loaded.
+                      </span>
+                    </div>
+                  ) : null}
+
+                  <SuggestedVerificationSection
+                    focus={selectedRisk.recommended_test_focus}
+                    isUploadedProject={isUploadedProject}
+                  />
                 </Panel>
               ) : null}
             </>

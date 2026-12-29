@@ -179,6 +179,18 @@ export interface RecommendedTestFocus {
   expected_failure_signals: string[];
 }
 
+export interface MultiFlagContext {
+  interaction_scope?: string | null;
+  requires_third_flag?: boolean;
+  condition_logic?: string | null;
+  required_conditions?: Array<Record<string, boolean>>;
+  additional_required_flags?: Record<string, boolean>;
+  positive_guards?: string[];
+  negative_guards?: string[];
+  uncertain_conditions?: string[];
+  summary?: string | null;
+}
+
 export interface RiskInteraction {
   pair_id: string;
   flags: string[];
@@ -198,6 +210,7 @@ export interface RiskInteraction {
   reachable_exceptions: string[];
   evidence: RiskEvidence[];
   recommended_test_focus?: RecommendedTestFocus | null;
+  multi_flag_context?: MultiFlagContext | null;
 }
 
 export interface RisksResponse {
