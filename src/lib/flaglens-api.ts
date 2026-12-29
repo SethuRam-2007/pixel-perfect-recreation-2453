@@ -14,6 +14,7 @@ import type {
   JobResultsResponse,
   ProjectSummary,
   ProjectsListResponse,
+  RiskLevel,
   RisksResponse,
   UploadProjectResponse,
   VerificationResultsResponse,
@@ -152,6 +153,12 @@ export function transformJobResultsToAnalyzeResponse(results: JobResultsResponse
 
 export function isNotFoundError(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
+}
+
+export function riskLevelToPillStatus(level: RiskLevel): "High risk" | "Potential risk" | "Low" {
+  if (level === "HIGH") return "High risk";
+  if (level === "MEDIUM") return "Potential risk";
+  return "Low";
 }
 
 export function getErrorMessage(error: unknown): string {

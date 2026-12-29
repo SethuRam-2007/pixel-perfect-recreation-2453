@@ -112,7 +112,7 @@ export function StatusPill({
 }: {
   status:
     | "High risk"
-    | "Safe"
+    | "Low"
     | "PASS"
     | "FAILED"
     | "Potential risk"
@@ -123,7 +123,7 @@ export function StatusPill({
     "High risk": "border-danger/30 bg-danger/10 text-danger",
     FAILED: "border-danger/30 bg-danger/10 text-danger",
     "Potential risk": "border-warning/30 bg-warning/10 text-warning",
-    Safe: "border-success/30 bg-success/10 text-success",
+    Low: "border-success/30 bg-success/10 text-success",
     PASS: "border-success/30 bg-success/10 text-success",
     Confirmed: "border-primary/30 bg-primary/10 text-primary",
     "No conflict detected": "border-success/30 bg-success/10 text-success",
@@ -139,18 +139,29 @@ export function StatusPill({
   );
 }
 
+export const RISK_HIGH_THRESHOLD = 70;
+export const RISK_MEDIUM_THRESHOLD = 35;
+
 export function RiskMeter({ score, compact = false }: { score: number; compact?: boolean }) {
-  const tone = score >= 80 ? "bg-danger" : score >= 40 ? "bg-warning" : "bg-success";
+  const barTone =
+    score >= RISK_HIGH_THRESHOLD
+      ? "bg-danger"
+      : score >= RISK_MEDIUM_THRESHOLD
+        ? "bg-warning"
+        : "bg-success";
+  const textTone =
+    score >= RISK_HIGH_THRESHOLD
+      ? "text-danger"
+      : score >= RISK_MEDIUM_THRESHOLD
+        ? "text-warning"
+        : "text-success";
+  const clampedWidth = Math.max(0, Math.min(100, score));
   return (
     <div className={cn("min-w-0", compact ? "w-24" : "w-full")}>
       <div className="mb-2 flex items-center justify-between gap-2">
         {!compact ? <span className="text-xs text-muted-foreground">Risk score</span> : null}
         <span
-          className={cn(
-            "font-semibold tabular-nums",
-            compact ? "text-xs" : "text-sm",
-            score >= 80 ? "text-danger" : score >= 40 ? "text-warning" : "text-success",
-          )}
+          className={cn("font-semibold tabular-nums", compact ? "text-xs" : "text-sm", textTone)}
         >
           {score}
           <span className="font-normal text-muted-foreground"> / 100</span>
@@ -165,8 +176,8 @@ export function RiskMeter({ score, compact = false }: { score: number; compact?:
         aria-valuenow={score}
       >
         <div
-          className={cn("h-full rounded-full transition-[width] duration-500", tone)}
-          style={{ width: `${score}%` }}
+          className={cn("h-full rounded-full transition-[width] duration-500", barTone)}
+          style={{ width: `${clampedWidth}%` }}
         />
       </div>
     </div>

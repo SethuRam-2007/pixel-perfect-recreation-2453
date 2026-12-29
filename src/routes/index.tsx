@@ -37,7 +37,7 @@ import {
   useRisksQuery,
 } from "@/hooks/use-flaglens";
 import { useAsyncAnalysisJob } from "@/hooks/use-async-analysis-job";
-import { getErrorMessage } from "@/lib/flaglens-api";
+import { getErrorMessage, riskLevelToPillStatus } from "@/lib/flaglens-api";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -468,15 +468,7 @@ function AnalysisSummaryPage() {
                           : "Top evaluated pair")}
                     </p>
                   </div>
-                  <StatusPill
-                    status={
-                      highestRisk.risk_level === "HIGH"
-                        ? "High risk"
-                        : highestRisk.risk_level === "MEDIUM"
-                          ? "Potential risk"
-                          : "Safe"
-                    }
-                  />
+                  <StatusPill status={riskLevelToPillStatus(highestRisk.risk_level)} />
                 </div>
               ) : (
                 <p className="text-xs text-muted-foreground">

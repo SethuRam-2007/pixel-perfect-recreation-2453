@@ -14,7 +14,7 @@ import { PageHeading, Panel, SectionHeading, StatusPill } from "@/components/fla
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useAnalyzeMutation, useExplanationsQuery } from "@/hooks/use-flaglens";
-import type { ExplanationItem } from "@/lib/flaglens-types";
+import { riskLevelToPillStatus } from "@/lib/flaglens-api";
 
 export const Route = createFileRoute("/explain")({
   head: () => ({
@@ -35,12 +35,6 @@ export const Route = createFileRoute("/explain")({
   }),
   component: ExplanationPage,
 });
-
-function toPillStatus(item: ExplanationItem) {
-  if (item.risk_level === "HIGH") return "High risk" as const;
-  if (item.risk_level === "MEDIUM") return "Potential risk" as const;
-  return "Safe" as const;
-}
 
 function ExplanationPage() {
   const {
@@ -161,7 +155,7 @@ function ExplanationPage() {
                       <code className="font-mono text-xs font-semibold text-foreground">
                         {item.flags.join(" + ")}
                       </code>
-                      <StatusPill status={toPillStatus(item)} />
+                      <StatusPill status={riskLevelToPillStatus(item.risk_level)} />
                     </div>
                     <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-muted-foreground">
                       <span>Score {item.risk_score}/100</span>

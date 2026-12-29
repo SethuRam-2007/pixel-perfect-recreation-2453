@@ -29,7 +29,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useAnalyzeMutation, useGenerateTestsMutation, useRisksQuery } from "@/hooks/use-flaglens";
-import type { RiskInteraction } from "@/lib/flaglens-types";
+import { riskLevelToPillStatus } from "@/lib/flaglens-api";
 
 export const Route = createFileRoute("/risks")({
   head: () => ({
@@ -50,12 +50,6 @@ export const Route = createFileRoute("/risks")({
   }),
   component: RiskAnalysisPage,
 });
-
-function toRiskPillStatus(level: RiskInteraction["risk_level"]) {
-  if (level === "HIGH") return "High risk" as const;
-  if (level === "MEDIUM") return "Potential risk" as const;
-  return "Safe" as const;
-}
 
 function RiskAnalysisPage() {
   const navigate = useNavigate();
@@ -286,7 +280,7 @@ function RiskAnalysisPage() {
                               <RiskMeter score={risk.risk_score} compact />
                             </td>
                             <td className="px-5 py-4">
-                              <StatusPill status={toRiskPillStatus(risk.risk_level)} />
+                              <StatusPill status={riskLevelToPillStatus(risk.risk_level)} />
                             </td>
                             <td className="px-5 py-4">
                               {risk.shared_symbols.length > 0 ? (
@@ -328,7 +322,7 @@ function RiskAnalysisPage() {
                   <SectionHeading
                     title={`Evidence breakdown · ${selectedRisk.flags.join(" + ")}`}
                     detail={`Score ${selectedRisk.risk_score}/100 · ${selectedRisk.risk_level} risk · Modules: ${selectedRisk.affected_modules.join(", ")}`}
-                    action={<StatusPill status={toRiskPillStatus(selectedRisk.risk_level)} />}
+                    action={<StatusPill status={riskLevelToPillStatus(selectedRisk.risk_level)} />}
                   />
 
                   <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
