@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, Minus, Plus, RotateCcw } from "lucide-react";
+import { ChevronLeft, ChevronRight, ArrowRight, Minus, Plus, RotateCcw } from "lucide-react";
 
 import { AnalysisActionButtons } from "@/components/flaglens/analysis-actions";
 import { AppShell } from "@/components/flaglens/app-shell";
@@ -17,7 +17,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useAsyncAnalysisJob } from "@/hooks/use-async-analysis-job";
 import { useAnalyzeMutation, useGraphQuery } from "@/hooks/use-flaglens";
-import type { GraphEdge, GraphNode, SharedVariable } from "@/lib/flaglens-types";
+import type { GraphEdge, SharedVariable } from "@/lib/flaglens-types";
+import {
+  COLUMN_GEOMETRY,
+  computeGraphCanvasLayout,
+  deriveGraphTopology,
+  type GraphCanvasLayout,
+  type PositionedGraphNode,
+} from "@/lib/graph-layout";
 
 export const Route = createFileRoute("/graph")({
   head: () => ({
@@ -65,6 +72,7 @@ function DependencyGraphPage() {
   const asyncJob = useAsyncAnalysisJob();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [canvasPage, setCanvasPage] = useState(1);
   const [nodeKindFilter, setNodeKindFilter] = useState<"all" | "flag" | "function" | "file">("all");
   const [edgeRelationFilter, setEdgeRelationFilter] = useState<
     "all" | "checks" | "calls" | "dispatches_async" | "defined_in"
@@ -73,70 +81,19 @@ function DependencyGraphPage() {
   useEffect(() => {
     setSelectedId(null);
     setZoom(1);
+    setCanvasPage(1);
     setNodeKindFilter("all");
     setEdgeRelationFilter("all");
   }, [selectedProjectId]);
 
   const graph = hasSelectedProject ? graphQuery.data : null;
 
-  const derived = useMemo(() => {
-    if (!graph) return null;
+  const derived = useMemo(() => (graph ? deriveGraphTopology(graph) : null), [graph]);
 
-    const nodesById = new Map<string, GraphNode>();
-    for (const node of graph.nodes) {
-      nodesById.set(node.id, node);
-    }
-
-    const flagNodes = graph.nodes.filter((n) => n.kind === "flag");
-    const functionNodes = graph.nodes.filter((n) => n.kind === "function");
-    const fileNodes = graph.nodes.filter((n) => n.kind === "file");
-
-    const checkEdges = graph.edges.filter((e) => e.relation === "checks");
-    const callEdges = graph.edges.filter((e) => e.relation === "calls");
-    const asyncDispatchEdges = graph.edges.filter((e) => e.relation === "dispatches_async");
-
-    const flagEntryPairs = checkEdges
-      .map((edge) => ({
-        flag: nodesById.get(edge.source),
-        fn: nodesById.get(edge.target),
-      }))
-      .filter((pair): pair is { flag: GraphNode; fn: GraphNode } => Boolean(pair.flag && pair.fn));
-
-    const entryFnIds = new Set(flagEntryPairs.map((pair) => pair.fn.id));
-    const callerCounts = new Map<string, number>();
-    for (const edge of callEdges) {
-      if (entryFnIds.has(edge.target)) {
-        callerCounts.set(edge.source, (callerCounts.get(edge.source) ?? 0) + 1);
-      }
-    }
-    const orchestratorIds = Array.from(callerCounts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .map(([id]) => id);
-    const primaryOrchestrator = orchestratorIds[0] ? nodesById.get(orchestratorIds[0]) : undefined;
-
-    const flaggedFnKeys = new Set(
-      flagEntryPairs.map((pair) => `${pair.fn.file ?? ""}:${pair.fn.label}`),
-    );
-    const sharedWithFlags = graph.shared_variables.filter((variable) =>
-      variable.functions.some((fn) => flaggedFnKeys.has(`${fn.file}:${fn.name}`)),
-    );
-
-    const primarySharedVar = sharedWithFlags[0] ?? graph.shared_variables[0];
-
-    return {
-      nodesById,
-      flagNodes,
-      functionNodes,
-      fileNodes,
-      checkEdges,
-      callEdges,
-      asyncDispatchEdges,
-      flagEntryPairs,
-      primaryOrchestrator,
-      sharedWithFlags,
-      primarySharedVar,
-    };
-  }, [graph]);
+  const canvasLayout = useMemo(
+    () => (derived ? computeGraphCanvasLayout(derived, { page: canvasPage }) : null),
+    [derived, canvasPage],
+  );
 
   const activeSelection: SelectionItem | null = useMemo(() => {
     if (!graph || !derived) return null;
@@ -293,58 +250,87 @@ function DependencyGraphPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
               <SectionHeading
                 title="Live flag & call topology"
-                detail={`${graph.nodes.length} nodes · ${graph.edges.length} relationships · ${graph.shared_variables.length} shared variables`}
+                detail={`${graph.nodes.length} nodes · ${graph.edges.length} relationships · ${graph.shared_variables.length} shared variables · ${derived.orchestratorNodes.length} orchestrator(s)`}
               />
-              <div className="flex items-center gap-1">
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label="Zoom out"
-                  title="Zoom out"
-                  onClick={() =>
-                    setZoom((value) => Math.max(0.75, Math.round((value - 0.1) * 10) / 10))
-                  }
-                >
-                  <Minus />
-                </Button>
-                <span className="w-11 text-center font-mono text-[10px] text-muted-foreground">
-                  {Math.round(zoom * 100)}%
-                </span>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label="Zoom in"
-                  title="Zoom in"
-                  onClick={() =>
-                    setZoom((value) => Math.min(1.2, Math.round((value + 0.1) * 10) / 10))
-                  }
-                >
-                  <Plus />
-                </Button>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label="Reset zoom"
-                  title="Reset zoom"
-                  onClick={() => setZoom(1)}
-                >
-                  <RotateCcw />
-                </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                {canvasLayout && canvasLayout.totalPages > 1 ? (
+                  <div className="flex items-center gap-1 border-r border-border pr-2">
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Previous topology page"
+                      title="Previous topology page"
+                      disabled={canvasLayout.page <= 1}
+                      onClick={() => setCanvasPage((p) => Math.max(1, p - 1))}
+                    >
+                      <ChevronLeft />
+                    </Button>
+                    <span className="font-mono text-[10px] text-muted-foreground">
+                      Page {canvasLayout.page} of {canvasLayout.totalPages}
+                    </span>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Next topology page"
+                      title="Next topology page"
+                      disabled={canvasLayout.page >= canvasLayout.totalPages}
+                      onClick={() => setCanvasPage((p) => Math.min(canvasLayout.totalPages, p + 1))}
+                    >
+                      <ChevronRight />
+                    </Button>
+                  </div>
+                ) : null}
+                <div className="flex items-center gap-1">
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label="Zoom out"
+                    title="Zoom out"
+                    onClick={() =>
+                      setZoom((value) => Math.max(0.75, Math.round((value - 0.1) * 10) / 10))
+                    }
+                  >
+                    <Minus />
+                  </Button>
+                  <span className="w-11 text-center font-mono text-[10px] text-muted-foreground">
+                    {Math.round(zoom * 100)}%
+                  </span>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label="Zoom in"
+                    title="Zoom in"
+                    onClick={() =>
+                      setZoom((value) => Math.min(1.2, Math.round((value + 0.1) * 10) / 10))
+                    }
+                  >
+                    <Plus />
+                  </Button>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label="Reset zoom"
+                    title="Reset zoom"
+                    onClick={() => setZoom(1)}
+                  >
+                    <RotateCcw />
+                  </Button>
+                </div>
               </div>
             </div>
 
-            {derived.flagEntryPairs.length > 0 ? (
+            {canvasLayout && canvasLayout.nodes.length > 0 ? (
               <LiveGraphCanvas
-                derived={derived}
-                sharedVariables={graph.shared_variables}
+                layout={canvasLayout}
                 selectedId={activeSelection?.id ?? ""}
                 onSelect={setSelectedId}
                 zoom={zoom}
               />
             ) : (
               <div className="px-5 py-10 text-center text-xs text-muted-foreground">
-                No flag-to-function (`checks`) edges were found in this project. Inspect all{" "}
-                {graph.nodes.length} nodes and {graph.edges.length} call/file relationships below.
+                No flag-to-function (`checks`), shared-variable, or orchestrator pathways were found
+                in the canvas view. Inspect all {graph.nodes.length} nodes and {graph.edges.length}{" "}
+                relationships below.
               </div>
             )}
 
@@ -352,22 +338,24 @@ function DependencyGraphPage() {
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 text-[10px] text-muted-foreground sm:px-5">
                 <span className="flex items-center gap-2">
                   <i className="size-2 rounded-full bg-primary" />
-                  Flag → function (`checks`)
+                  Direct: Flag → function (`checks`)
                 </span>
                 <span className="flex items-center gap-2">
                   <i className="size-2 rounded-full bg-muted-foreground" />
-                  Orchestrator (`calls`)
+                  Direct: Call (`calls`)
                 </span>
                 <span className="flex items-center gap-2">
                   <i className="h-0.5 w-3.5 border-t-2 border-dashed border-chart-5" />
-                  Async dispatch (`dispatches_async`, order not guaranteed)
+                  Uncertain: Async dispatch (`dispatches_async`, order not guaranteed)
                 </span>
                 <span className="flex items-center gap-2">
                   <i className="size-2 rounded-full bg-warning" />
-                  Shared variable path
+                  Static/uncertain: Shared resource path
                 </span>
                 <span className="text-muted-foreground">
-                  Showing focal topology from {graph.edges.length} analyzed relationships
+                  {canvasLayout
+                    ? `Showing ${canvasLayout.nodes.length} bounded node(s) across ${canvasLayout.edges.length} direct/static link(s) (of ${graph.edges.length} total)`
+                    : `Showing ${graph.edges.length} analyzed relationships`}
                 </span>
               </div>
 
@@ -384,12 +372,32 @@ function DependencyGraphPage() {
                       <div className="mt-2 space-y-2 text-[11px] text-muted-foreground">
                         <p>Used across {activeSelection.variable.functions.length} functions:</p>
                         <ul className="space-y-1 font-mono text-[10px] text-foreground">
-                          {activeSelection.variable.functions.map((fn) => (
-                            <li key={`${fn.file}:${fn.name}`}>
-                              {fn.name}() · {fn.file}
-                            </li>
-                          ))}
+                          {activeSelection.variable.functions.map((fn) => {
+                            const targetNodeId = `function:${fn.file}:${fn.name}`;
+                            const exists = derived.nodesById.has(targetNodeId);
+                            return (
+                              <li key={`${fn.file}:${fn.name}`}>
+                                {exists ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedId(targetNodeId)}
+                                    className="text-left underline-offset-2 hover:text-primary hover:underline"
+                                  >
+                                    {fn.name}() · {fn.file}
+                                  </button>
+                                ) : (
+                                  <span>
+                                    {fn.name}() · {fn.file}
+                                  </span>
+                                )}
+                              </li>
+                            );
+                          })}
                         </ul>
+                        <p className="text-[10px] text-warning">
+                          Uncertain/static relationship: same symbol/model identifier detected; row
+                          overlap and runtime execution order are not statically guaranteed.
+                        </p>
                       </div>
                     ) : (
                       <div className="mt-2 space-y-2 text-[11px] text-muted-foreground">
@@ -405,20 +413,68 @@ function DependencyGraphPage() {
                           Incoming edges: {selectedIncoming.length} · Outgoing edges:{" "}
                           {selectedOutgoing.length}
                         </p>
+                        {selectedIncoming.length > 0 ? (
+                          <div className="space-y-1 pt-1">
+                            <p className="text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+                              Direct Incoming
+                            </p>
+                            {selectedIncoming.slice(0, 6).map((edge) => {
+                              const label =
+                                derived.nodesById.get(edge.source)?.label ?? edge.source;
+                              const isAsync = edge.relation === "dispatches_async";
+                              return (
+                                <button
+                                  key={`in:${edge.source}:${edge.relation}:${edge.target}`}
+                                  type="button"
+                                  onClick={() => setSelectedId(edge.source)}
+                                  className="block w-full truncate text-left font-mono text-[10px] text-foreground hover:text-primary"
+                                >
+                                  {label} (
+                                  {isAsync ? "async / uncertain" : `direct · ${edge.relation}`}) →
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : null}
                         {selectedOutgoing.length > 0 ? (
                           <div className="space-y-1 pt-1">
                             <p className="text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
-                              Outgoing
+                              Direct Outgoing
                             </p>
-                            {selectedOutgoing.slice(0, 5).map((edge) => (
-                              <p
-                                key={`${edge.source}:${edge.relation}:${edge.target}`}
-                                className="truncate font-mono text-[10px] text-foreground"
-                              >
-                                {edge.relation} →{" "}
-                                {derived.nodesById.get(edge.target)?.label ?? edge.target}
-                              </p>
-                            ))}
+                            {selectedOutgoing.slice(0, 6).map((edge) => {
+                              const label =
+                                derived.nodesById.get(edge.target)?.label ?? edge.target;
+                              const isAsync = edge.relation === "dispatches_async";
+                              return (
+                                <button
+                                  key={`out:${edge.source}:${edge.relation}:${edge.target}`}
+                                  type="button"
+                                  onClick={() => setSelectedId(edge.target)}
+                                  className="block w-full truncate text-left font-mono text-[10px] text-foreground hover:text-primary"
+                                >
+                                  {isAsync ? "async / uncertain" : `direct · ${edge.relation}`} →{" "}
+                                  {label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : null}
+                        {(derived.transitiveBySourceId.get(activeSelection.id) ?? []).length > 0 ? (
+                          <div className="space-y-1 border-t border-border pt-2">
+                            <p className="text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+                              Transitive paths (2 hops)
+                            </p>
+                            {(derived.transitiveBySourceId.get(activeSelection.id) ?? [])
+                              .slice(0, 4)
+                              .map((rel) => (
+                                <p
+                                  key={`trans:${rel.viaNodeId}:${rel.targetNodeId}`}
+                                  className="break-words font-mono text-[10px] text-foreground"
+                                >
+                                  {rel.pathLabels.join(" → ")}
+                                  {rel.uncertain ? " (uncertain async hop)" : " (transitive)"}
+                                </p>
+                              ))}
                           </div>
                         ) : null}
                       </div>
@@ -634,79 +690,29 @@ function DependencyGraphPage() {
 }
 
 function LiveGraphCanvas({
-  derived,
-  sharedVariables,
+  layout,
   selectedId,
   onSelect,
   zoom,
 }: {
-  derived: {
-    flagEntryPairs: Array<{ flag: GraphNode; fn: GraphNode }>;
-    primaryOrchestrator: GraphNode | undefined;
-    callEdges: GraphEdge[];
-    asyncDispatchEdges: GraphEdge[];
-    sharedWithFlags: SharedVariable[];
-    primarySharedVar: SharedVariable | undefined;
-  };
-  sharedVariables: SharedVariable[];
+  layout: GraphCanvasLayout;
   selectedId: string;
   onSelect: (id: string) => void;
   zoom: number;
 }) {
-  const rowCount = Math.max(derived.flagEntryPairs.length, 1);
-  const canvasHeight = Math.max(420, 100 + rowCount * 112);
-
-  const orchestratorY = Math.round(canvasHeight / 2 - 24);
-  const primaryShared = derived.primarySharedVar ?? sharedVariables[0];
-
-  const sharedConnectedFnIndices = derived.flagEntryPairs
-    .map((pair, idx) => {
-      if (!primaryShared) return -1;
-      const matches = primaryShared.functions.some(
-        (fn) => fn.name === pair.fn.label && fn.file === pair.fn.file,
-      );
-      return matches ? idx : -1;
-    })
-    .filter((idx) => idx >= 0);
-
-  const sharedY =
-    sharedConnectedFnIndices.length > 0
-      ? Math.round(
-          sharedConnectedFnIndices.reduce((acc, idx) => acc + (70 + idx * 112), 0) /
-            sharedConnectedFnIndices.length,
-        )
-      : 126;
-
-  const orchestratorCallees = new Set(
-    derived.callEdges
-      .filter((edge) => edge.source === derived.primaryOrchestrator?.id)
-      .map((edge) => edge.target),
-  );
-  const orchestratorAsyncTargets = new Set(
-    derived.asyncDispatchEdges
-      .filter((edge) => edge.source === derived.primaryOrchestrator?.id)
-      .map((edge) => edge.target),
-  );
-  const fnRowIndex = new Map<string, number>();
-  derived.flagEntryPairs.forEach((pair, idx) => {
-    if (!fnRowIndex.has(pair.fn.id)) {
-      fnRowIndex.set(pair.fn.id, idx);
-    }
-  });
-
   return (
-    <div className="overflow-auto p-4 sm:p-5">
+    <div className="w-full max-w-full overflow-x-auto p-4 sm:p-5">
       <div
-        className="relative mx-auto min-w-[980px] origin-top-left transition-transform duration-200"
+        className="relative origin-top-left transition-transform duration-200"
         style={{
-          height: canvasHeight,
+          width: layout.width,
+          height: layout.height,
           transform: `scale(${zoom})`,
-          width: `${100 / zoom}%`,
         }}
       >
         <svg
           className="pointer-events-none absolute inset-0 h-full w-full"
-          viewBox={`0 0 980 ${canvasHeight}`}
+          viewBox={`0 0 ${layout.width} ${layout.height}`}
           aria-hidden="true"
         >
           <defs>
@@ -742,175 +748,114 @@ function LiveGraphCanvas({
             </marker>
           </defs>
 
-          {derived.flagEntryPairs.map((pair, index) => {
-            const yMid = 94 + index * 112;
-            const orchestratorMid = orchestratorY + 24;
-            return (
-              <g key={`${pair.flag.id}:${pair.fn.id}:${index}`}>
-                <path
-                  d={`M192 ${yMid} C275 ${yMid} 295 ${yMid} 375 ${yMid}`}
-                  className="graph-edge"
-                  markerEnd="url(#dependency-arrow)"
-                />
-                {derived.primaryOrchestrator && orchestratorCallees.has(pair.fn.id) ? (
-                  <path
-                    d={`M760 ${orchestratorMid} C665 ${orchestratorMid} 640 ${yMid} 555 ${yMid}`}
-                    className="graph-edge graph-edge-call"
-                    markerEnd="url(#dependency-arrow)"
-                  />
-                ) : null}
-                {derived.primaryOrchestrator && orchestratorAsyncTargets.has(pair.fn.id) ? (
-                  <path
-                    d={`M760 ${orchestratorMid} C665 ${orchestratorMid} 640 ${yMid} 555 ${yMid}`}
-                    className="graph-edge graph-edge-async"
-                    markerEnd="url(#async-arrow)"
-                    data-testid="async-dispatch-edge"
-                  />
-                ) : null}
-              </g>
-            );
-          })}
+          {layout.edges.map((edge) => {
+            const isAsync = edge.relation === "dispatches_async";
+            const isShared = edge.relation === "shared";
+            const isCall = edge.relation === "calls";
+            const edgeClass = isAsync
+              ? "graph-edge graph-edge-async"
+              : isShared
+                ? "graph-edge graph-edge-shared"
+                : isCall
+                  ? "graph-edge graph-edge-call"
+                  : "graph-edge";
+            const markerEnd = isAsync
+              ? "url(#async-arrow)"
+              : isShared
+                ? "url(#shared-arrow)"
+                : "url(#dependency-arrow)";
 
-          {derived.asyncDispatchEdges.map((edge, idx) => {
-            if (edge.source === derived.primaryOrchestrator?.id) return null;
-            const sIdx = fnRowIndex.get(edge.source);
-            const tIdx = fnRowIndex.get(edge.target);
-            if (sIdx === undefined || tIdx === undefined || sIdx === tIdx) return null;
-            const yStart = 94 + sIdx * 112;
-            const yEnd = 94 + tIdx * 112;
             return (
               <path
-                key={`async-fn-${edge.source}-${edge.target}-${idx}`}
-                d={`M555 ${yStart} C622 ${yStart} 622 ${yEnd} 555 ${yEnd}`}
-                className="graph-edge graph-edge-async"
-                markerEnd="url(#async-arrow)"
-                data-testid="async-dispatch-edge"
+                key={edge.key}
+                d={edge.pathD}
+                className={edgeClass}
+                markerEnd={markerEnd}
+                data-relationship={edge.relation}
+                data-certainty={edge.relationshipClass}
+                {...(isAsync ? { "data-testid": "async-dispatch-edge" } : {})}
               />
             );
           })}
-
-          {primaryShared
-            ? sharedConnectedFnIndices.map((idx) => {
-                const fnMid = 94 + idx * 112;
-                const sharedMid = sharedY + 24;
-                return (
-                  <path
-                    key={`shared-link-${idx}`}
-                    d={`M555 ${fnMid} C610 ${fnMid} 620 ${sharedMid} 668 ${sharedMid}`}
-                    className="graph-edge graph-edge-shared"
-                    markerEnd="url(#shared-arrow)"
-                  />
-                );
-              })
-            : null}
         </svg>
 
-        <div className="absolute left-2 top-6 text-[9px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-          Feature flags
+        <div
+          className="absolute top-5 text-[9px] font-semibold uppercase tracking-[0.12em] text-muted-foreground"
+          style={{ left: COLUMN_GEOMETRY.flag.x }}
+        >
+          Feature flags ({layout.totals.flags})
         </div>
-        <div className="absolute left-[38%] top-6 text-[9px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-          Entry functions
+        <div
+          className="absolute top-5 text-[9px] font-semibold uppercase tracking-[0.12em] text-muted-foreground"
+          style={{ left: COLUMN_GEOMETRY.function.x }}
+        >
+          Entry functions ({layout.totals.functions})
         </div>
-        <div className="absolute left-[68%] top-6 text-[9px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-          Shared state
+        <div
+          className="absolute top-5 text-[9px] font-semibold uppercase tracking-[0.12em] text-muted-foreground"
+          style={{ left: COLUMN_GEOMETRY.shared.x }}
+        >
+          Shared state ({layout.totals.shared})
         </div>
-        <div className="absolute left-[78%] top-6 text-[9px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-          Orchestrator
+        <div
+          className="absolute top-5 text-[9px] font-semibold uppercase tracking-[0.12em] text-muted-foreground"
+          style={{ left: COLUMN_GEOMETRY.orchestrator.x }}
+        >
+          Orchestrators ({layout.totals.orchestrators})
         </div>
 
-        {derived.flagEntryPairs.map((pair, index) => {
-          const y = 70 + index * 112;
-          return (
-            <div key={`${pair.flag.id}:${pair.fn.id}:${index}`}>
-              <GraphNodeButton
-                id={pair.flag.id}
-                label={pair.flag.label}
-                kind="flag"
-                selected={selectedId === pair.flag.id}
-                onSelect={onSelect}
-                className="left-2"
-                style={{ top: y, width: 184 }}
-              />
-              <GraphNodeButton
-                id={pair.fn.id}
-                label={`${pair.fn.label}()`}
-                kind="function"
-                selected={selectedId === pair.fn.id}
-                onSelect={onSelect}
-                className="left-[38%]"
-                style={{ top: y, width: 180 }}
-              />
-            </div>
-          );
-        })}
-
-        {primaryShared ? (
+        {layout.nodes.map((node) => (
           <GraphNodeButton
-            id={`shared:${primaryShared.name}`}
-            label={primaryShared.name}
-            kind="shared"
-            selected={selectedId === `shared:${primaryShared.name}`}
+            key={node.id}
+            node={node}
+            selected={selectedId === node.id}
             onSelect={onSelect}
-            className="left-[68%]"
-            style={{ top: sharedY, width: 140 }}
           />
-        ) : null}
-
-        {derived.primaryOrchestrator ? (
-          <GraphNodeButton
-            id={derived.primaryOrchestrator.id}
-            label={`${derived.primaryOrchestrator.label}()`}
-            kind="call"
-            selected={selectedId === derived.primaryOrchestrator.id}
-            onSelect={onSelect}
-            className="left-[78%]"
-            style={{ top: orchestratorY, width: 180 }}
-          />
-        ) : null}
+        ))}
       </div>
     </div>
   );
 }
 
 function GraphNodeButton({
-  id,
-  label,
-  kind,
+  node,
   selected,
   onSelect,
-  className,
-  style,
 }: {
-  id: string;
-  label: string;
-  kind: "flag" | "function" | "shared" | "call";
+  node: PositionedGraphNode;
   selected: boolean;
   onSelect: (id: string) => void;
-  className: string;
-  style: React.CSSProperties;
 }) {
   const emphasis =
-    kind === "shared"
+    node.kind === "shared"
       ? "border-warning/50 bg-warning/10 text-foreground"
-      : kind === "flag"
+      : node.kind === "flag"
         ? "border-primary/35 text-foreground"
         : "border-border text-muted-foreground";
   return (
     <Button
       type="button"
       variant="outline"
-      onClick={() => onSelect(id)}
-      className={`absolute z-10 h-12 justify-start overflow-hidden text-ellipsis border bg-card px-2.5 text-left font-mono text-[10px] ${className} ${emphasis} ${selected ? "ring-1 ring-primary/60" : ""}`}
-      style={style}
+      onClick={() => onSelect(node.id)}
+      className={`absolute z-10 justify-start overflow-hidden border bg-card px-2.5 text-left font-mono text-[10px] ${emphasis} ${selected ? "ring-1 ring-primary/60" : ""}`}
+      style={{
+        left: node.x,
+        top: node.y,
+        width: node.width,
+        height: node.height,
+      }}
+      data-graph-node={node.id}
+      data-graph-column={node.column}
+      data-node-box={`${node.x},${node.y},${node.width},${node.height}`}
       aria-pressed={selected}
-      title={label}
+      title={node.file ? `${node.label} (${node.file})` : node.label}
     >
-      {kind === "shared" ? (
+      {node.kind === "shared" ? (
         <span className="mr-1.5 size-1.5 shrink-0 rounded-full bg-warning" />
-      ) : kind === "flag" ? (
+      ) : node.kind === "flag" ? (
         <span className="mr-1.5 size-1.5 shrink-0 rounded-full bg-primary" />
       ) : null}
-      {label}
+      <span className="min-w-0 truncate">{node.label}</span>
     </Button>
   );
 }
