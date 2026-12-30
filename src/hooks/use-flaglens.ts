@@ -251,12 +251,20 @@ export function useUploadProjectMutation() {
 }
 
 export function useAnalyzeMutation() {
-  const { selectedProjectId } = useProjectContext();
+  const { selectedProjectId, getSelectedProjectId } = useProjectContext();
   const queryClient = useQueryClient();
   const currentProjectRef = useRef<string | null>(selectedProjectId);
   currentProjectRef.current = selectedProjectId;
+  const getLiveProjectId = () =>
+    getSelectedProjectId ? getSelectedProjectId() : currentProjectRef.current;
   const abortRef = useRef<AbortController | null>(null);
   const requestEpochRef = useRef(0);
+  const activeTargetProjectRef = useRef<string | null>(null);
+  const inFlightPromiseRef = useRef<{
+    projectId: string;
+    promise: Promise<AnalyzeResponse>;
+  } | null>(null);
+  const completedProjectRef = useRef<string | null>(null);
 
   const mutation = useMutation<
     AnalyzeResponse,
@@ -264,39 +272,95 @@ export function useAnalyzeMutation() {
     { projectId?: string; sourceDir?: string } | undefined
   >({
     mutationFn: async (opts) => {
-      const targetId = opts?.projectId ?? currentProjectRef.current;
+      const targetId = opts?.projectId ?? getLiveProjectId();
       if (!targetId) {
         throw new Error("Select or upload a Python project before running analysis.");
       }
+
+      if (
+        inFlightPromiseRef.current &&
+        inFlightPromiseRef.current.projectId === targetId &&
+        abortRef.current &&
+        !abortRef.current.signal.aborted
+      ) {
+        return inFlightPromiseRef.current.promise;
+      }
+
       if (abortRef.current) {
         abortRef.current.abort();
       }
       const controller = new AbortController();
       abortRef.current = controller;
+      activeTargetProjectRef.current = targetId;
       requestEpochRef.current += 1;
       const epoch = requestEpochRef.current;
 
-      const data = await flaglensApi.analyze({
-        projectId: targetId,
-        ...(opts?.sourceDir ? { sourceDir: opts.sourceDir } : {}),
-        signal: controller.signal,
-      });
+      const runPromise = (async () => {
+        try {
+          const data = await flaglensApi.analyze({
+            projectId: targetId,
+            ...(opts?.sourceDir ? { sourceDir: opts.sourceDir } : {}),
+            signal: controller.signal,
+          });
 
-      if (
-        controller.signal.aborted ||
-        requestEpochRef.current !== epoch ||
-        currentProjectRef.current !== targetId
-      ) {
-        throw new DOMException("Stale project analysis ignored.", "AbortError");
-      }
-      return data;
+          if (
+            controller.signal.aborted ||
+            requestEpochRef.current !== epoch ||
+            getLiveProjectId() !== targetId
+          ) {
+            throw new DOMException("Stale project analysis ignored.", "AbortError");
+          }
+          return data;
+        } finally {
+          if (requestEpochRef.current === epoch && abortRef.current === controller) {
+            abortRef.current = null;
+            activeTargetProjectRef.current = null;
+            inFlightPromiseRef.current = null;
+          }
+        }
+      })();
+
+      inFlightPromiseRef.current = { projectId: targetId, promise: runPromise };
+      return runPromise;
     },
-    onSuccess: (data, vars) => {
-      const targetId = vars?.projectId ?? data.project_id ?? currentProjectRef.current;
-      if (!targetId || currentProjectRef.current !== targetId) {
+    onSuccess: async (data, vars) => {
+      const targetId = vars?.projectId ?? data.project_id ?? getLiveProjectId();
+      if (!targetId || getLiveProjectId() !== targetId) {
+        return;
+      }
+      completedProjectRef.current = targetId;
+      await queryClient.cancelQueries({ queryKey: projectsQueryKey });
+      if (getLiveProjectId() !== targetId) {
         return;
       }
       queryClient.setQueryData(flaglensKeys.analysis(targetId), data);
+      queryClient.setQueryData<ProjectsListResponse>(projectsQueryKey, (prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          projects: prev.projects.map((project) =>
+            project.project_id === targetId
+              ? {
+                  ...project,
+                  analysis_status: "completed",
+                  static_analysis_status: "Completed",
+                  runtime_verification_status:
+                    project.source_type === "sample"
+                      ? project.runtime_verification_status
+                      : "Not Executed",
+                  analyzed_at: new Date().toISOString(),
+                  analysis_error: null,
+                  ...(data.evaluation
+                    ? {
+                        evaluation: data.evaluation,
+                        total_lines: data.evaluation.total_lines ?? project.total_lines,
+                      }
+                    : {}),
+                }
+              : project,
+          ),
+        };
+      });
       void queryClient.invalidateQueries({ queryKey: projectsQueryKey });
       void queryClient.invalidateQueries({ queryKey: flaglensKeys.health });
       void queryClient.invalidateQueries({ queryKey: flaglensKeys.flags(targetId) });
@@ -305,16 +369,64 @@ export function useAnalyzeMutation() {
       void queryClient.invalidateQueries({ queryKey: flaglensKeys.explanations(targetId) });
       void queryClient.invalidateQueries({ queryKey: flaglensKeys.results(targetId) });
     },
+    onError: async (error, vars) => {
+      if (error.name === "AbortError") {
+        return;
+      }
+      const targetId = vars?.projectId ?? getLiveProjectId();
+      if (!targetId || getLiveProjectId() !== targetId) {
+        return;
+      }
+      completedProjectRef.current = targetId;
+      await queryClient.cancelQueries({ queryKey: projectsQueryKey });
+      if (getLiveProjectId() !== targetId) {
+        return;
+      }
+      queryClient.setQueryData<ProjectsListResponse>(projectsQueryKey, (prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          projects: prev.projects.map((project) =>
+            project.project_id === targetId
+              ? {
+                  ...project,
+                  analysis_status: "failed",
+                  static_analysis_status: "Failed",
+                  analysis_error: error.message || "Static analysis failed.",
+                }
+              : project,
+          ),
+        };
+      });
+      void queryClient.invalidateQueries({ queryKey: projectsQueryKey });
+    },
   });
 
   useEffect(() => {
+    const activeTarget = activeTargetProjectRef.current;
+    if (activeTarget && selectedProjectId === activeTarget) {
+      // Newly uploaded project was just selected right as its auto-analysis started; keep it alive.
+      return;
+    }
+
+    if (
+      !activeTarget &&
+      completedProjectRef.current &&
+      selectedProjectId === completedProjectRef.current
+    ) {
+      return;
+    }
+
     requestEpochRef.current += 1;
     if (abortRef.current) {
       abortRef.current.abort();
       abortRef.current = null;
     }
+    activeTargetProjectRef.current = null;
+    inFlightPromiseRef.current = null;
+    completedProjectRef.current = null;
     mutation.reset();
-    // Reset only when active workspace changes so previous project status/errors do not leak.
+    // Reset only when active workspace changes to a different project so previous status/errors do not leak.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedProjectId]);
 

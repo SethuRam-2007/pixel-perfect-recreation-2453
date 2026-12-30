@@ -353,7 +353,7 @@ function VerificationResultsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {results.map((item) => {
+                  {results.map((item, rowIndex) => {
                     const isSelected = selectedResult?.test_name === item.test_name;
                     return (
                       <tr
@@ -364,9 +364,41 @@ function VerificationResultsPage() {
                         }`}
                       >
                         <td className="px-5 py-4">
-                          <code className="block font-mono text-xs font-semibold text-foreground">
+                          <button
+                            type="button"
+                            data-result-row-button="true"
+                            aria-pressed={isSelected}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setSelectedTestName(item.test_name);
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key === "ArrowDown" && rowIndex + 1 < results.length) {
+                                event.preventDefault();
+                                const next = results[rowIndex + 1];
+                                if (next) setSelectedTestName(next.test_name);
+                                const nextBtn = event.currentTarget
+                                  .closest("tr")
+                                  ?.nextElementSibling?.querySelector<HTMLButtonElement>(
+                                    "[data-result-row-button='true']",
+                                  );
+                                nextBtn?.focus();
+                              } else if (event.key === "ArrowUp" && rowIndex > 0) {
+                                event.preventDefault();
+                                const prev = results[rowIndex - 1];
+                                if (prev) setSelectedTestName(prev.test_name);
+                                const prevBtn = event.currentTarget
+                                  .closest("tr")
+                                  ?.previousElementSibling?.querySelector<HTMLButtonElement>(
+                                    "[data-result-row-button='true']",
+                                  );
+                                prevBtn?.focus();
+                              }
+                            }}
+                            className="block w-full rounded-sm text-left font-mono text-xs font-semibold text-foreground hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                          >
                             {item.test_name}
-                          </code>
+                          </button>
                           <p className="mt-1 font-mono text-[10px] text-muted-foreground">
                             {item.flags.join(" + ")} · {item.entry_point}
                           </p>

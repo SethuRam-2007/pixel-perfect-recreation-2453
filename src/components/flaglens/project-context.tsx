@@ -18,6 +18,7 @@ const STORAGE_KEY = "flaglens.selectedProjectId";
 
 interface ProjectContextValue {
   selectedProjectId: string | null;
+  getSelectedProjectId?: () => string | null;
   setSelectedProjectId: (projectId: string | null) => void;
   selectSampleProject: () => void;
   projects: ProjectSummary[];
@@ -43,6 +44,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!isAuthenticated) {
+      selectedProjectRef.current = null;
       setSelectedProjectIdState(null);
       try {
         window.sessionStorage.removeItem(STORAGE_KEY);
@@ -54,8 +56,11 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     try {
       const saved = window.sessionStorage.getItem(STORAGE_KEY);
       if (saved && saved.trim().length > 0) {
-        setSelectedProjectIdState(saved.trim());
+        const trimmed = saved.trim();
+        selectedProjectRef.current = trimmed;
+        setSelectedProjectIdState(trimmed);
       } else {
+        selectedProjectRef.current = null;
         setSelectedProjectIdState(null);
       }
     } catch {
@@ -65,7 +70,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
 
   const projectsQuery = useQuery<ProjectsListResponse>({
     queryKey: projectsQueryKey,
-    queryFn: flaglensApi.listProjects,
+    queryFn: ({ signal }) => flaglensApi.listProjects({ signal }),
     enabled: isAuthenticated,
     retry: false,
     staleTime: 10_000,
@@ -124,8 +129,11 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   const isSampleProject = selectedProjectId === SAMPLE_PROJECT_ID;
   const isUploadedProject = selectedProjectId !== null && selectedProjectId !== SAMPLE_PROJECT_ID;
 
+  const getSelectedProjectId = useCallback(() => selectedProjectRef.current, []);
+
   const value: ProjectContextValue = {
     selectedProjectId,
+    getSelectedProjectId,
     setSelectedProjectId,
     selectSampleProject,
     projects,

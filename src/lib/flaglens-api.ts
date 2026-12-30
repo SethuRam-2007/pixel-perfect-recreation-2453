@@ -341,7 +341,11 @@ export const flaglensApi = {
       triggerUnauthorized: false,
     }),
 
-  listProjects: (): Promise<ProjectsListResponse> => requestJson<ProjectsListResponse>("/projects"),
+  listProjects: (opts?: { signal?: AbortSignal }): Promise<ProjectsListResponse> =>
+    requestJson<ProjectsListResponse>(
+      "/projects",
+      opts?.signal ? { signal: opts.signal } : undefined,
+    ),
 
   getProject: (projectId: string): Promise<ProjectSummary> =>
     requestJson<ProjectSummary>(`/projects/${encodeURIComponent(projectId)}`),

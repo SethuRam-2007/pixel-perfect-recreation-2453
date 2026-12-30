@@ -220,7 +220,7 @@ function AnalysisSummaryPage() {
         }
       />
 
-      <ProjectUploadPanel asyncJob={asyncJob} />
+      <ProjectUploadPanel asyncJob={asyncJob} analyzeMutation={analyzeMutation} />
 
       <AsyncJobStatusPanel
         controller={asyncJob}

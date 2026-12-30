@@ -39,14 +39,18 @@ function formatBytes(bytes: number): string {
 
 export function ProjectUploadPanel({
   asyncJob: providedAsyncJob,
+  analyzeMutation: providedAnalyzeMutation,
 }: {
   asyncJob?: AsyncAnalysisJobController;
+  analyzeMutation?: ReturnType<typeof useAnalyzeMutation>;
 }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cancelDeleteButtonRef = useRef<HTMLButtonElement | null>(null);
   const deleteInFlightRef = useRef(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [customProjectName, setCustomProjectName] = useState("");
   const [clientError, setClientError] = useState<string | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const {
     selectedProjectId,
@@ -60,7 +64,8 @@ export function ProjectUploadPanel({
   } = useProjectContext();
 
   const uploadMutation = useUploadProjectMutation();
-  const analyzeMutation = useAnalyzeMutation();
+  const fallbackAnalyzeMutation = useAnalyzeMutation();
+  const analyzeMutation = providedAnalyzeMutation ?? fallbackAnalyzeMutation;
   const deleteMutation = useDeleteProjectMutation();
   const fallbackAsyncJob = useAsyncAnalysisJob();
   const asyncJob = providedAsyncJob ?? fallbackAsyncJob;
@@ -69,15 +74,22 @@ export function ProjectUploadPanel({
   const risksQuery = useRisksQuery();
 
   useEffect(() => {
+    if (confirmingDelete) {
+      cancelDeleteButtonRef.current?.focus();
+    }
+  }, [confirmingDelete]);
+
+  useEffect(() => {
     if (uploadMutation.data && selectedProjectId !== uploadMutation.data.project_id) {
       uploadMutation.reset();
     }
+    setConfirmingDelete(false);
     deleteInFlightRef.current = false;
     deleteMutation.reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedProjectId]);
 
-  const handleDeleteProject = () => {
+  const handleConfirmDeleteProject = () => {
     if (!selectedProjectId || deleteMutation.isPending || deleteInFlightRef.current) {
       return;
     }
@@ -375,26 +387,76 @@ export function ProjectUploadPanel({
             {isUploadedProject && selectedProjectId ? (
               <div className="flex items-center gap-2">
                 <span className="font-mono text-[10px] text-primary">No code executed</span>
+                {!confirmingDelete ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2 text-[11px] text-danger hover:text-danger"
+                    disabled={
+                      deleteMutation.isPending || asyncJob.isActive || analyzeMutation.isPending
+                    }
+                    onClick={() => {
+                      deleteMutation.reset();
+                      setConfirmingDelete(true);
+                    }}
+                  >
+                    <Trash2 className="size-3.5" aria-hidden="true" />
+                    Delete
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+
+          {confirmingDelete && isUploadedProject && selectedProjectId ? (
+            <div
+              role="region"
+              aria-label="Confirm project deletion"
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && !deleteMutation.isPending) {
+                  setConfirmingDelete(false);
+                }
+              }}
+              className="mt-3 flex flex-wrap items-center justify-between gap-2 border border-danger/35 bg-danger/5 px-3 py-2.5 text-xs"
+            >
+              <p className="min-w-0 text-[11px] text-foreground">
+                Delete{" "}
+                <span className="font-mono font-semibold">
+                  {selectedProject?.project_name ?? selectedProjectId}
+                </span>
+                ? This permanently removes the uploaded workspace.
+              </p>
+              <div className="flex shrink-0 items-center gap-2">
                 <Button
                   type="button"
                   size="sm"
-                  variant="ghost"
-                  className="h-7 px-2 text-[11px] text-danger hover:text-danger"
-                  disabled={
-                    deleteMutation.isPending || asyncJob.isActive || analyzeMutation.isPending
-                  }
-                  onClick={handleDeleteProject}
+                  variant="destructive"
+                  className="h-7 px-2.5 text-[11px]"
+                  disabled={deleteMutation.isPending}
+                  onClick={handleConfirmDeleteProject}
                 >
                   {deleteMutation.isPending ? (
                     <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
                   ) : (
                     <Trash2 className="size-3.5" aria-hidden="true" />
                   )}
-                  {deleteMutation.isPending ? "Deleting..." : "Delete"}
+                  {deleteMutation.isPending ? "Deleting..." : "Confirm Delete"}
+                </Button>
+                <Button
+                  ref={cancelDeleteButtonRef}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2.5 text-[11px]"
+                  disabled={deleteMutation.isPending}
+                  onClick={() => setConfirmingDelete(false)}
+                >
+                  Cancel
                 </Button>
               </div>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
 
           {deleteMutation.isError && hasSelectedProject ? (
             <div

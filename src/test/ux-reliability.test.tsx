@@ -773,6 +773,12 @@ describe("FlagLens UX reliability improvements", () => {
       });
 
       fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+      await waitFor(() => {
+        expect(
+          screen.getByRole("region", { name: "Confirm project deletion" }),
+        ).toBeInTheDocument();
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Confirm Delete" }));
 
       await waitFor(() => {
         const alert = screen.getByRole("alert");
@@ -834,7 +840,12 @@ describe("FlagLens UX reliability improvements", () => {
 
     const deleteBtn = screen.getByRole("button", { name: "Delete" });
     fireEvent.click(deleteBtn);
-    fireEvent.click(deleteBtn);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Confirm Delete" })).toBeInTheDocument();
+    });
+    const confirmDeleteBtn = screen.getByRole("button", { name: "Confirm Delete" });
+    fireEvent.click(confirmDeleteBtn);
+    fireEvent.click(confirmDeleteBtn);
     await waitFor(() => {
       expect(deleteCalls).toBe(1);
     });

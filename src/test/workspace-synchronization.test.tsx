@@ -616,6 +616,10 @@ describe("FlagLens clean workspace & project synchronization", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Confirm Delete" })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Delete" }));
 
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "No project selected" })).toBeInTheDocument();
