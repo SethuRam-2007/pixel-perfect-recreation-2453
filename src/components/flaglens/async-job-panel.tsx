@@ -147,6 +147,12 @@ export function AsyncJobStatusPanel({
                 {controller.errorMessage}
               </p>
             ) : null}
+
+            {isSpinning ? (
+              <p className="text-[11px] text-muted-foreground">
+                Stops tracking this job in your browser. Analysis may continue on the server.
+              </p>
+            ) : null}
           </div>
         </div>
 
@@ -162,10 +168,12 @@ export function AsyncJobStatusPanel({
             size="sm"
             variant="ghost"
             onClick={controller.resetJobState}
-            aria-label={isSpinning ? "Cancel async job polling" : "Dismiss async job status"}
+            aria-label={
+              isSpinning ? "Stop tracking async job in browser" : "Dismiss async job status"
+            }
           >
             <X />
-            {isSpinning ? "Cancel" : "Dismiss"}
+            {isSpinning ? "Stop Tracking" : "Dismiss"}
           </Button>
         </div>
       </div>

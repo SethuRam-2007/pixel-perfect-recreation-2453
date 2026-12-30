@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, Lightbulb, Loader2, Play } from "lucide-react";
+import { ArrowRight, Lightbulb } from "lucide-react";
 
+import { AnalysisActionButtons } from "@/components/flaglens/analysis-actions";
 import { AppShell } from "@/components/flaglens/app-shell";
+import { AsyncJobStatusPanel } from "@/components/flaglens/async-job-panel";
 import { useProjectContext } from "@/components/flaglens/project-context";
 import {
   EmptyPanel,
@@ -13,6 +15,7 @@ import {
 import { PageHeading, Panel, SectionHeading, StatusPill } from "@/components/flaglens/visuals";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useAsyncAnalysisJob } from "@/hooks/use-async-analysis-job";
 import { useAnalyzeMutation, useExplanationsQuery } from "@/hooks/use-flaglens";
 import { riskLevelToPillStatus } from "@/lib/flaglens-api";
 
@@ -46,6 +49,7 @@ function ExplanationPage() {
   } = useProjectContext();
   const explanationsQuery = useExplanationsQuery();
   const analyzeMutation = useAnalyzeMutation();
+  const asyncJob = useAsyncAnalysisJob();
   const [selectedPairId, setSelectedPairId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -70,20 +74,11 @@ function ExplanationPage() {
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                if (selectedProjectId) {
-                  analyzeMutation.mutate({ projectId: selectedProjectId });
-                }
-              }}
-              disabled={!selectedProjectId || analyzeMutation.isPending}
-            >
-              {analyzeMutation.isPending ? <Loader2 className="animate-spin" /> : <Play />}
-              Analyze Project
-            </Button>
+            <AnalysisActionButtons
+              selectedProjectId={selectedProjectId}
+              analyzeMutation={analyzeMutation}
+              asyncJob={asyncJob}
+            />
             <Button asChild size="sm" variant="outline">
               <Link to="/pipeline">
                 View Pipeline <ArrowRight />
@@ -92,6 +87,33 @@ function ExplanationPage() {
           </div>
         }
       />
+
+      {hasSelectedProject ? (
+        <AsyncJobStatusPanel
+          controller={asyncJob}
+          projectName={selectedProject?.project_name ?? selectedProjectId ?? "No project selected"}
+          onRetry={() => {
+            if (selectedProjectId) {
+              void asyncJob.startAsyncAnalysis(selectedProjectId);
+            }
+          }}
+        />
+      ) : null}
+
+      {analyzeMutation.isError && hasSelectedProject ? (
+        <div className="mb-4">
+          <ErrorPanel
+            title="Project analysis failed"
+            error={analyzeMutation.error}
+            onRetry={() => {
+              if (selectedProjectId) {
+                analyzeMutation.mutate({ projectId: selectedProjectId });
+              }
+            }}
+            isRetrying={analyzeMutation.isPending}
+          />
+        </div>
+      ) : null}
 
       {!hasSelectedProject ? (
         <NoProjectSelectedPanel showWorkspaceLink onLoadSample={selectSampleProject} />
@@ -107,21 +129,16 @@ function ExplanationPage() {
       ) : !report ? (
         <EmptyPanel
           title="No risk explanations available yet"
-          description="Run Analyze Project to generate static risk evidence and human-readable explanations for the selected project."
+          description="Run Analyze Project or Analyze Async to generate static risk evidence and human-readable explanations for the selected project."
           action={
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => {
-                if (selectedProjectId) {
-                  analyzeMutation.mutate({ projectId: selectedProjectId });
-                }
-              }}
-              disabled={!selectedProjectId || analyzeMutation.isPending}
-            >
-              <Play />
-              Analyze Project
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <AnalysisActionButtons
+                selectedProjectId={selectedProjectId}
+                analyzeMutation={analyzeMutation}
+                asyncJob={asyncJob}
+                syncVariant="default"
+              />
+            </div>
           }
         />
       ) : items.length === 0 ? (

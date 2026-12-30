@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { useOptionalAuthContext } from "@/components/flaglens/auth-context";
@@ -16,6 +16,7 @@ import type { AnalysisJobResponse, AnalyzeResponse } from "@/lib/flaglens-types"
 export const DEFAULT_JOB_POLL_INTERVAL_MS = 1000;
 export const DEFAULT_JOB_MAX_POLL_ATTEMPTS = 120;
 export const DEFAULT_JOB_POLL_TIMEOUT_MS = 120_000;
+export const ACTIVE_ASYNC_JOBS_STORAGE_KEY = "flaglens.activeAsyncJobs";
 
 export type AsyncJobUiState =
   "idle" | "submitting" | "queued" | "running" | "succeeded" | "failed" | "expired";
@@ -43,7 +44,19 @@ export interface AsyncAnalysisJobController extends AsyncAnalysisJobSnapshot {
   resetJobState: () => void;
 }
 
-function createIdleSnapshot(projectId: string | null): AsyncAnalysisJobSnapshot {
+export interface AsyncJobContextValue {
+  getController: (projectId: string | null) => AsyncAnalysisJobController;
+  clearProjectJob: (projectId: string) => void;
+}
+
+export const AsyncJobContext = createContext<AsyncJobContextValue | null>(null);
+
+export interface PersistedAsyncJobEntry {
+  jobId: string;
+  ownerId?: string | null;
+}
+
+export function createIdleSnapshot(projectId: string | null): AsyncAnalysisJobSnapshot {
   return {
     projectId,
     uiState: "idle",
@@ -56,12 +69,82 @@ function createIdleSnapshot(projectId: string | null): AsyncAnalysisJobSnapshot 
   };
 }
 
-function createIdempotencyKey(): string {
+export function createIdempotencyKey(): string {
   const rand = Math.random().toString(36).slice(2, 10);
   return `ui_${Date.now()}_${rand}`;
 }
 
-export function useAsyncAnalysisJob(
+export function readPersistedAsyncJobs(): Record<string, PersistedAsyncJobEntry> {
+  try {
+    const raw = window.sessionStorage.getItem(ACTIVE_ASYNC_JOBS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+    const clean: Record<string, PersistedAsyncJobEntry> = {};
+    for (const [projectId, entry] of Object.entries(parsed)) {
+      if (
+        projectId &&
+        entry &&
+        typeof entry === "object" &&
+        typeof (entry as { jobId?: unknown }).jobId === "string" &&
+        (entry as { jobId: string }).jobId.trim().length > 0
+      ) {
+        const ownerIdRaw = (entry as { ownerId?: unknown }).ownerId;
+        clean[projectId] = {
+          jobId: (entry as { jobId: string }).jobId.trim(),
+          ...(typeof ownerIdRaw === "string" ? { ownerId: ownerIdRaw } : {}),
+        };
+      }
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+export function persistAsyncJob(projectId: string, jobId: string, ownerId?: string | null): void {
+  try {
+    const existing = readPersistedAsyncJobs();
+    existing[projectId] = {
+      jobId,
+      ...(ownerId ? { ownerId } : {}),
+    };
+    window.sessionStorage.setItem(ACTIVE_ASYNC_JOBS_STORAGE_KEY, JSON.stringify(existing));
+  } catch {
+    // Ignore storage errors in restricted environments.
+  }
+}
+
+export function removePersistedAsyncJob(projectId: string): void {
+  try {
+    const existing = readPersistedAsyncJobs();
+    if (!(projectId in existing)) return;
+    delete existing[projectId];
+    if (Object.keys(existing).length === 0) {
+      window.sessionStorage.removeItem(ACTIVE_ASYNC_JOBS_STORAGE_KEY);
+    } else {
+      window.sessionStorage.setItem(ACTIVE_ASYNC_JOBS_STORAGE_KEY, JSON.stringify(existing));
+    }
+  } catch {
+    // Ignore storage errors in restricted environments.
+  }
+}
+
+export function clearAllPersistedAsyncJobs(): void {
+  try {
+    window.sessionStorage.removeItem(ACTIVE_ASYNC_JOBS_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors in restricted environments.
+  }
+}
+
+export function useOptionalAsyncJobContext(): AsyncJobContextValue | null {
+  return useContext(AsyncJobContext);
+}
+
+function useStandaloneAsyncAnalysisJob(
   options?: UseAsyncAnalysisJobOptions,
 ): AsyncAnalysisJobController {
   const pollIntervalMs = options?.pollIntervalMs ?? DEFAULT_JOB_POLL_INTERVAL_MS;
@@ -467,4 +550,17 @@ export function useAsyncAnalysisJob(
     startAsyncAnalysis,
     resetJobState,
   };
+}
+
+export function useAsyncAnalysisJob(
+  options?: UseAsyncAnalysisJobOptions,
+): AsyncAnalysisJobController {
+  const { selectedProjectId } = useProjectContext();
+  const sharedContext = useOptionalAsyncJobContext();
+  const standalone = useStandaloneAsyncAnalysisJob(options);
+
+  if (sharedContext) {
+    return sharedContext.getController(selectedProjectId);
+  }
+  return standalone;
 }

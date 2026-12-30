@@ -27,7 +27,7 @@ import {
   useAsyncAnalysisJob,
   type AsyncAnalysisJobController,
 } from "@/hooks/use-async-analysis-job";
-import { ApiError, getErrorMessage } from "@/lib/flaglens-api";
+import { ApiError, formatDeleteProjectErrorMessage, getErrorMessage } from "@/lib/flaglens-api";
 
 const MAX_CLIENT_UPLOAD_BYTES = 5 * 1024 * 1024;
 
@@ -43,6 +43,7 @@ export function ProjectUploadPanel({
   asyncJob?: AsyncAnalysisJobController;
 }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const deleteInFlightRef = useRef(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [customProjectName, setCustomProjectName] = useState("");
   const [clientError, setClientError] = useState<string | null>(null);
@@ -71,8 +72,22 @@ export function ProjectUploadPanel({
     if (uploadMutation.data && selectedProjectId !== uploadMutation.data.project_id) {
       uploadMutation.reset();
     }
+    deleteInFlightRef.current = false;
+    deleteMutation.reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedProjectId]);
+
+  const handleDeleteProject = () => {
+    if (!selectedProjectId || deleteMutation.isPending || deleteInFlightRef.current) {
+      return;
+    }
+    deleteInFlightRef.current = true;
+    deleteMutation.mutate(selectedProjectId, {
+      onSettled: () => {
+        deleteInFlightRef.current = false;
+      },
+    });
+  };
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     setClientError(null);
@@ -368,14 +383,30 @@ export function ProjectUploadPanel({
                   disabled={
                     deleteMutation.isPending || asyncJob.isActive || analyzeMutation.isPending
                   }
-                  onClick={() => deleteMutation.mutate(selectedProjectId)}
+                  onClick={handleDeleteProject}
                 >
-                  <Trash2 className="size-3.5" aria-hidden="true" />
-                  Delete
+                  {deleteMutation.isPending ? (
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Trash2 className="size-3.5" aria-hidden="true" />
+                  )}
+                  {deleteMutation.isPending ? "Deleting..." : "Delete"}
                 </Button>
               </div>
             ) : null}
           </div>
+
+          {deleteMutation.isError && hasSelectedProject ? (
+            <div
+              className="mt-3 border border-danger/40 bg-danger/5 px-3 py-2 text-xs text-danger"
+              role="alert"
+            >
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <span>{formatDeleteProjectErrorMessage(deleteMutation.error)}</span>
+              </div>
+            </div>
+          ) : null}
         </div>
       </div>
     </Panel>

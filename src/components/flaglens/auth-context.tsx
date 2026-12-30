@@ -54,6 +54,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAuthError(message);
       try {
         window.sessionStorage.removeItem("flaglens.selectedProjectId");
+        window.sessionStorage.removeItem("flaglens.activeAsyncJobs");
       } catch {
         // Ignore storage errors in restricted environments.
       }
@@ -125,6 +126,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const res = await flaglensApi.login(username, password);
         try {
           window.sessionStorage.removeItem("flaglens.selectedProjectId");
+          window.sessionStorage.removeItem("flaglens.activeAsyncJobs");
         } catch {
           // Ignore storage errors.
         }
@@ -147,6 +149,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const res = await flaglensApi.register(username, password);
         try {
           window.sessionStorage.removeItem("flaglens.selectedProjectId");
+          window.sessionStorage.removeItem("flaglens.activeAsyncJobs");
         } catch {
           // Ignore storage errors.
         }

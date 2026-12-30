@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { AlertTriangle, ArrowRight, Braces, FileCode2, Loader2, Play, Search } from "lucide-react";
+import { AlertTriangle, ArrowRight, Braces, FileCode2, Search } from "lucide-react";
 
+import { AnalysisActionButtons } from "@/components/flaglens/analysis-actions";
 import { AppShell } from "@/components/flaglens/app-shell";
+import { AsyncJobStatusPanel } from "@/components/flaglens/async-job-panel";
 import { useProjectContext } from "@/components/flaglens/project-context";
 import {
   EmptyPanel,
@@ -13,6 +15,7 @@ import {
 import { PageHeading, Panel, SectionHeading } from "@/components/flaglens/visuals";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useAsyncAnalysisJob } from "@/hooks/use-async-analysis-job";
 import { useAnalyzeMutation, useFlagsQuery } from "@/hooks/use-flaglens";
 
 export const Route = createFileRoute("/flags")({
@@ -43,6 +46,7 @@ function FeatureDiscoveryPage() {
     useProjectContext();
   const flagsQuery = useFlagsQuery();
   const analyzeMutation = useAnalyzeMutation();
+  const asyncJob = useAsyncAnalysisJob();
 
   useEffect(() => {
     setQuery("");
@@ -69,20 +73,11 @@ function FeatureDiscoveryPage() {
         description="Feature flags statically discovered from AST feature-flag checks and mapped to source files, functions, and line numbers."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                if (selectedProjectId) {
-                  analyzeMutation.mutate({ projectId: selectedProjectId });
-                }
-              }}
-              disabled={!selectedProjectId || analyzeMutation.isPending}
-            >
-              {analyzeMutation.isPending ? <Loader2 className="animate-spin" /> : <Play />}
-              Analyze Project
-            </Button>
+            <AnalysisActionButtons
+              selectedProjectId={selectedProjectId}
+              analyzeMutation={analyzeMutation}
+              asyncJob={asyncJob}
+            />
             <Button asChild size="sm" variant="outline">
               <Link to="/graph">
                 <Braces />
@@ -92,6 +87,33 @@ function FeatureDiscoveryPage() {
           </div>
         }
       />
+
+      {hasSelectedProject ? (
+        <AsyncJobStatusPanel
+          controller={asyncJob}
+          projectName={selectedProject?.project_name ?? selectedProjectId ?? "No project selected"}
+          onRetry={() => {
+            if (selectedProjectId) {
+              void asyncJob.startAsyncAnalysis(selectedProjectId);
+            }
+          }}
+        />
+      ) : null}
+
+      {analyzeMutation.isError && hasSelectedProject ? (
+        <div className="mb-4">
+          <ErrorPanel
+            title="Project analysis failed"
+            error={analyzeMutation.error}
+            onRetry={() => {
+              if (selectedProjectId) {
+                analyzeMutation.mutate({ projectId: selectedProjectId });
+              }
+            }}
+            isRetrying={analyzeMutation.isPending}
+          />
+        </div>
+      ) : null}
 
       {!hasSelectedProject ? (
         <NoProjectSelectedPanel showWorkspaceLink onLoadSample={selectSampleProject} />
@@ -107,21 +129,16 @@ function FeatureDiscoveryPage() {
       ) : !flagsData ? (
         <EmptyPanel
           title="Project not analyzed yet"
-          description="Run Analyze Project to scan the selected Python project for feature flag checks."
+          description="Run Analyze Project or Analyze Async to scan the selected Python project for feature flag checks."
           action={
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => {
-                if (selectedProjectId) {
-                  analyzeMutation.mutate({ projectId: selectedProjectId });
-                }
-              }}
-              disabled={!selectedProjectId || analyzeMutation.isPending}
-            >
-              <Play />
-              Analyze Project
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <AnalysisActionButtons
+                selectedProjectId={selectedProjectId}
+                analyzeMutation={analyzeMutation}
+                asyncJob={asyncJob}
+                syncVariant="default"
+              />
+            </div>
           }
         />
       ) : (

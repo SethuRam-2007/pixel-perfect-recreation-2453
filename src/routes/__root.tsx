@@ -11,6 +11,7 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
+import { AsyncAnalysisJobProvider } from "../components/flaglens/async-job-provider";
 import { AuthGate, AuthProvider } from "../components/flaglens/auth-context";
 import { ProjectProvider } from "../components/flaglens/project-context";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -131,8 +132,10 @@ function RootComponent() {
       <AuthProvider>
         <AuthGate>
           <ProjectProvider>
-            {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-            <Outlet />
+            <AsyncAnalysisJobProvider>
+              {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+              <Outlet />
+            </AsyncAnalysisJobProvider>
           </ProjectProvider>
         </AuthGate>
       </AuthProvider>

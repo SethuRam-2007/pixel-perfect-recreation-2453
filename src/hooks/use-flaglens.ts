@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useOptionalAuthContext } from "@/components/flaglens/auth-context";
 import { projectsQueryKey, useProjectContext } from "@/components/flaglens/project-context";
+import { useOptionalAsyncJobContext } from "@/hooks/use-async-analysis-job";
 import { flaglensApi, isNotFoundError, SAMPLE_PROJECT_ID } from "@/lib/flaglens-api";
 import type {
   AnalyzeResponse,
@@ -413,6 +414,7 @@ export function useRunTestsMutation() {
 
 export function useDeleteProjectMutation() {
   const { selectedProjectId, setSelectedProjectId } = useProjectContext();
+  const optionalAsyncJob = useOptionalAsyncJobContext();
   const queryClient = useQueryClient();
   const selectedRef = useRef<string | null>(selectedProjectId);
   selectedRef.current = selectedProjectId;
@@ -423,6 +425,7 @@ export function useDeleteProjectMutation() {
       await queryClient.cancelQueries({ queryKey: ["flaglens", projectId] });
     },
     onSuccess: (_data, projectId) => {
+      optionalAsyncJob?.clearProjectJob(projectId);
       if (selectedRef.current === projectId) {
         setSelectedProjectId(null);
       }

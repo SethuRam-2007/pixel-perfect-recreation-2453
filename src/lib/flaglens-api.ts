@@ -128,6 +128,26 @@ export function formatAsyncJobErrorMessage(error: unknown): string {
   return getErrorMessage(error);
 }
 
+export function formatDeleteProjectErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    switch (error.status) {
+      case 401:
+        return `Authentication required to delete this project (HTTP 401): ${error.detail}`;
+      case 403:
+        return `Permission denied to delete this project (HTTP 403): ${error.detail}`;
+      case 404:
+        return `Project not found or already deleted (HTTP 404): ${error.detail}`;
+      case 409:
+        return `Cannot delete project while active work is in progress (HTTP 409): ${error.detail}`;
+      default:
+        return error.status > 0
+          ? `Unable to delete project (HTTP ${error.status}): ${error.detail}`
+          : `Unable to delete project: ${getErrorMessage(error)}`;
+    }
+  }
+  return `Unable to delete project: ${getErrorMessage(error)}`;
+}
+
 export function transformJobResultsToAnalyzeResponse(results: JobResultsResponse): AnalyzeResponse {
   const transformed: AnalyzeResponse = {
     status: results.status || "analyzed",

@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, Loader2, Minus, Play, Plus, RotateCcw } from "lucide-react";
+import { ArrowRight, Minus, Plus, RotateCcw } from "lucide-react";
 
+import { AnalysisActionButtons } from "@/components/flaglens/analysis-actions";
 import { AppShell } from "@/components/flaglens/app-shell";
+import { AsyncJobStatusPanel } from "@/components/flaglens/async-job-panel";
 import { useProjectContext } from "@/components/flaglens/project-context";
 import {
   EmptyPanel,
@@ -13,6 +15,7 @@ import {
 import { PageHeading, Panel, SectionHeading } from "@/components/flaglens/visuals";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useAsyncAnalysisJob } from "@/hooks/use-async-analysis-job";
 import { useAnalyzeMutation, useGraphQuery } from "@/hooks/use-flaglens";
 import type { GraphEdge, GraphNode, SharedVariable } from "@/lib/flaglens-types";
 
@@ -59,6 +62,7 @@ function DependencyGraphPage() {
     useProjectContext();
   const graphQuery = useGraphQuery();
   const analyzeMutation = useAnalyzeMutation();
+  const asyncJob = useAsyncAnalysisJob();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [nodeKindFilter, setNodeKindFilter] = useState<"all" | "flag" | "function" | "file">("all");
@@ -202,22 +206,43 @@ function DependencyGraphPage() {
         title="Dependency graph"
         description="Explore actual feature flags, function call paths, source files, and shared variables returned by GET /graph."
         actions={
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => {
+          <div className="flex flex-wrap items-center gap-2">
+            <AnalysisActionButtons
+              selectedProjectId={selectedProjectId}
+              analyzeMutation={analyzeMutation}
+              asyncJob={asyncJob}
+              syncLabel="Rebuild Graph"
+            />
+          </div>
+        }
+      />
+
+      {hasSelectedProject ? (
+        <AsyncJobStatusPanel
+          controller={asyncJob}
+          projectName={selectedProject?.project_name ?? selectedProjectId ?? "No project selected"}
+          onRetry={() => {
+            if (selectedProjectId) {
+              void asyncJob.startAsyncAnalysis(selectedProjectId);
+            }
+          }}
+        />
+      ) : null}
+
+      {analyzeMutation.isError && hasSelectedProject ? (
+        <div className="mb-4">
+          <ErrorPanel
+            title="Project analysis failed"
+            error={analyzeMutation.error}
+            onRetry={() => {
               if (selectedProjectId) {
                 analyzeMutation.mutate({ projectId: selectedProjectId });
               }
             }}
-            disabled={!selectedProjectId || analyzeMutation.isPending}
-          >
-            {analyzeMutation.isPending ? <Loader2 className="animate-spin" /> : <Play />}
-            Rebuild Graph
-          </Button>
-        }
-      />
+            isRetrying={analyzeMutation.isPending}
+          />
+        </div>
+      ) : null}
 
       {!hasSelectedProject ? (
         <NoProjectSelectedPanel showWorkspaceLink onLoadSample={selectSampleProject} />
@@ -233,21 +258,16 @@ function DependencyGraphPage() {
       ) : !graph || !derived || graph.nodes.length === 0 ? (
         <EmptyPanel
           title="Dependency graph is not built yet"
-          description="Run Analyze Project to extract AST nodes, call edges, and shared variable mappings for the selected project."
+          description="Run Analyze Project or Analyze Async to extract AST nodes, call edges, and shared variable mappings for the selected project."
           action={
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => {
-                if (selectedProjectId) {
-                  analyzeMutation.mutate({ projectId: selectedProjectId });
-                }
-              }}
-              disabled={!selectedProjectId || analyzeMutation.isPending}
-            >
-              <Play />
-              Analyze Project
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <AnalysisActionButtons
+                selectedProjectId={selectedProjectId}
+                analyzeMutation={analyzeMutation}
+                asyncJob={asyncJob}
+                syncVariant="default"
+              />
+            </div>
           }
         />
       ) : (
